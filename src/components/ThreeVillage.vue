@@ -30,6 +30,8 @@ const tooltip = ref(null)
 let renderer, scene, camera, controls, animId
 let houses = []
 let raycaster, mouse
+const textureCache = new Map()
+const svgCache = {}  // name -> SVG string
 const ACCENT = 0xF0A500
 const ACCENT2 = 0xFFD93D
 const DIRTY_COLOR = 0xFF6B35
@@ -40,6 +42,18 @@ const WALL_COLOR = 0xF0A500
 const ROOF_COLOR = 0xD4820A
 const TREE_COLOR = 0x6BCB77
 
+async function loadSvgIcons() {
+  const names = ['unity', 'godot', 'vscode', 'visualstudio', 'folder']
+  await Promise.all(names.map(async (name) => {
+    try {
+      const res = await fetch(`/ide/${name}.svg`)
+      svgCache[name] = await res.text()
+    } catch (e) {
+      svgCache[name] = ''
+    }
+  }))
+}
+
 // ── Init Three.js ──
 function init() {
   const canvas = canvasRef.value
@@ -47,6 +61,7 @@ function init() {
 
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+  renderer.setSize(wrap.clientWidth, wrap.clientHeight)
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
   renderer.toneMapping = THREE.ACESFilmicToneMapping
@@ -111,8 +126,85 @@ function setupGround() {
   scene.add(ground)
 }
 
-// ── Low-poly House Builder ──
-function createHouse(x, z, name, path, isDirty, width = 3, depth = 3, height = 2.5) {
+// ── Project type detection (same logic as App.vue) ──
+function detectIde(project) {
+  const p = project.path || ''
+  if (p.includes('Unity')) return 'Unity'
+  if (p.includes('Godot')) return 'Godot'
+  if (p.includes('.godot')) return 'Godot'
+  if (p.includes('.uproject')) return 'Unreal'
+  if (p.includes('.vscode')) return 'VSCode'
+  if (p.includes('.idea')) return 'JetBrains'
+  return null
+}
+
+function getIdeSvg(name) {
+  if (!name) return null
+  const n = name.toLowerCase()
+  let key = 'folder'
+  if (n.includes('unity')) key = 'unity'
+  else if (n.includes('godot')) key = 'godot'
+  else if (n.includes('vscode')) key = 'vscode'
+  else if (n.includes('visual studio') || n.includes('visualstudio')) key = 'visualstudio'
+  const svgStr = svgCache[key]
+  if (!svgStr) return null
+  // Encode SVG string as data URI
+  return 'data:image/svg+xml;base64,' + btoa(svgStr)
+}
+
+// ── Label/Sign Texture Builder ──
+function createLabelTexture(text, iconSvgDataUri = null) {
+  const cacheKey = `${text}|${iconSvgDataUri || 'none'}`
+  if (textureCache.has(cacheKey)) return textureCache.get(cacheKey)
+
+  const canvas = document.createElement('canvas')
+  canvas.width = 256
+  canvas.height = 80
+  const ctx = canvas.getContext('2d')
+
+  // Background
+  ctx.fillStyle = 'rgba(22, 27, 34, 0.92)'
+  ctx.roundRect(0, 0, 256, 80, 8)
+  ctx.fill()
+
+  // Border
+  ctx.strokeStyle = 'rgba(240, 165, 0, 0.4)'
+  ctx.lineWidth = 1.5
+  ctx.roundRect(1, 1, 254, 78, 8)
+  ctx.stroke()
+
+  let offsetX = 12
+
+  // Icon (SVG as data URI)
+  if (iconSvgDataUri) {
+    const img = new Image()
+    img.src = iconSvgDataUri
+    try {
+      ctx.drawImage(img, 8, 14, 52, 52)
+      offsetX = 68
+    } catch (e) {
+      offsetX = 12
+    }
+  }
+
+  // Text
+  ctx.fillStyle = '#FFD93D'
+  ctx.font = 'bold 18px -apple-system, sans-serif'
+  ctx.textBaseline = 'middle'
+
+  // Truncate text if too long
+  let displayText = text
+  const maxW = 256 - offsetX - 16
+  while (ctx.measureText(displayText).width > maxW && displayText.length > 3) {
+    displayText = displayText.slice(0, -4) + '...'
+  }
+  ctx.fillText(displayText, offsetX, 40)
+
+  const tex = new THREE.CanvasTexture(canvas)
+  textureCache.set(cacheKey, tex)
+  return tex
+}
+function createHouse(x, z, name, path, isDirty, iconSvgDataUri = null, width = 3, depth = 3, height = 2.5) {
   const group = new THREE.Group()
   group.userData = { name, path, isDirty }
 
@@ -151,6 +243,16 @@ function createHouse(x, z, name, path, isDirty, width = 3, depth = 3, height = 2
     win.position.set(side * width * 0.3, height * 0.65, depth / 2 + 0.01)
     group.add(win)
   })
+
+  // ── Sign / Label in front of door ──
+  const labelTex = createLabelTexture(name, iconSvgDataUri)
+  const signGeo = new THREE.PlaneGeometry(2.2, 0.7)
+  const signMat = new THREE.MeshBasicMaterial({ map: labelTex, transparent: true, side: THREE.DoubleSide })
+  const sign = new THREE.Mesh(signGeo, signMat)
+  // Place sign on a small post to the right of the door
+  sign.position.set(width * 0.35, 0.6, depth / 2 + 0.15)
+  sign.userData.isSign = true
+  group.add(sign)
 
   group.position.set(x, 0, z)
   return group
@@ -335,7 +437,8 @@ function buildVillage() {
 
   // ── 4. Build scene objects ──
   for (const { x, z, p } of placed) {
-    const house = createHouse(x, z, p.name, p.path, p.status?.isDirty)
+    const iconSvgDataUri = getIdeSvg(detectIde(p))
+    const house = createHouse(x, z, p.name, p.path, p.status?.isDirty, iconSvgDataUri)
     house.userData.project = p
     scene.add(house)
     houses.push(house)
@@ -391,6 +494,12 @@ function buildVillage() {
 function animate() {
   animId = requestAnimationFrame(animate)
   controls.update()
+  // Always face signs toward camera
+  for (const house of houses) {
+    house.traverse(obj => {
+      if (obj.userData.isSign) obj.lookAt(camera.position)
+    })
+  }
   renderer.render(scene, camera)
 }
 
@@ -403,7 +512,10 @@ function onResize() {
   renderer.setSize(wrap.clientWidth, wrap.clientHeight)
 }
 
-// ── Mouse interaction ──
+function onWheel(e) {
+  e.preventDefault()
+}
+
 function onMouseMove(e) {
   const rect = canvasRef.value.getBoundingClientRect()
   mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1
@@ -466,17 +578,22 @@ function onContextMenu(e) {
 }
 
 // ── Lifecycle ──
-onMounted(() => {
+onMounted(async () => {
+  await loadSvgIcons()
   init()
   window.addEventListener('resize', onResize)
   canvasRef.value.addEventListener('mousemove', onMouseMove)
   canvasRef.value.addEventListener('click', onClick)
   canvasRef.value.addEventListener('contextmenu', onContextMenu)
+  canvasRef.value.addEventListener('wheel', onWheel, { passive: false })
 })
 
 onUnmounted(() => {
   cancelAnimationFrame(animId)
   window.removeEventListener('resize', onResize)
+  if (canvasRef.value) {
+    canvasRef.value.removeEventListener('wheel', onWheel)
+  }
   renderer?.dispose()
 })
 

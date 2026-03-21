@@ -89,7 +89,7 @@
         </div>
       </header>
 
-      <div class="content">
+      <div class="content" :class="{ 'content-village': view === 'village' }">
 
         <!-- 3D 村庄 -->
         <div class="village-container" v-if="view === 'village'">
@@ -730,6 +730,7 @@ onMounted(async () => {
 
 /* ── Content ── */
 .content { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+.content.content-village { overflow-y: hidden; }
 .content > *:not(.village-container) { padding: 28px; }
 
 /* ── 3D 村庄 ── */
