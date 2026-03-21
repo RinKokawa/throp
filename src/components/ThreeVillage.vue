@@ -283,30 +283,44 @@ function createTree(x, z, scale = 1) {
 }
 
 // ── Road segment ──
-function createRoad(x1, z1, x2, z2, width = 1.2) {
+function createRoad(x1, z1, x2, z2, width = 2.0) {
   const group = new THREE.Group()
   const dx = x2 - x1
   const dz = z2 - z1
   const len = Math.sqrt(dx * dx + dz * dz)
   const angle = Math.atan2(dx, dz)
+  const cx = (x1 + x2) / 2
+  const cz = (z1 + z2) / 2
 
-  const geo = new THREE.PlaneGeometry(width, len)
-  const mat = new THREE.MeshStandardMaterial({ color: ROAD_COLOR, roughness: 0.95 })
-  const road = new THREE.Mesh(geo, mat)
-  road.rotation.x = -Math.PI / 2
-  road.rotation.z = angle
-  road.position.set((x1 + x2) / 2, 0.01, (z1 + z2) / 2)
-  road.receiveShadow = true
-  group.add(road)
+  // 路基（稍宽，土色）
+  const baseGeo = new THREE.BoxGeometry(width + 0.6, 0.06, len)
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0x3a3528, roughness: 1.0 })
+  const base = new THREE.Mesh(baseGeo, baseMat)
+  base.rotation.y = angle
+  base.position.set(cx, -0.03, cz)
+  base.receiveShadow = true
+  group.add(base)
 
-  // Center line dashes
-  for (let t = 0; t < 1; t += 0.15) {
-    const dashGeo = new THREE.PlaneGeometry(0.1, len * 0.06)
-    const dashMat = new THREE.MeshStandardMaterial({ color: 0xFFD93D, roughness: 0.5 })
+  // 路面（灰色，有厚度）
+  const surfGeo = new THREE.BoxGeometry(width, 0.14, len)
+  const surfMat = new THREE.MeshStandardMaterial({ color: 0x3d3d50, roughness: 0.95 })
+  const surf = new THREE.Mesh(surfGeo, surfMat)
+  surf.rotation.y = angle
+  surf.position.set(cx, 0.0, cz)
+  surf.receiveShadow = true
+  group.add(surf)
+
+  // 中线虚线（沿道路方向排列）
+  const dashLen = len * 0.08
+  const dashGap = len * 0.2
+  for (let t = dashGap / 2; t < len - dashGap / 2; t += dashGap) {
+    const dashGeo = new THREE.BoxGeometry(width * 0.1, 0.03, dashLen)
+    const dashMat = new THREE.MeshStandardMaterial({ color: 0xFFD93D, roughness: 0.4, emissive: 0xFFD93D, emissiveIntensity: 0.15 })
     const dash = new THREE.Mesh(dashGeo, dashMat)
-    dash.rotation.x = -Math.PI / 2
-    dash.rotation.z = angle
-    dash.position.set(x1 + dx * t, 0.02, z1 + dz * t)
+    dash.rotation.y = angle
+    const alongX = Math.sin(angle) * (t - len / 2)
+    const alongZ = Math.cos(angle) * (t - len / 2)
+    dash.position.set(cx + alongX, 0.075, cz + alongZ)
     group.add(dash)
   }
 
@@ -444,9 +458,47 @@ function buildVillage() {
     houses.push(house)
   }
 
-  // ── 5. Roads connecting to plaza ──
-  for (const { x, z } of placed) {
-    scene.add(createRoad(0, 0, x, z))
+  // ── 5.阡陌交通：主路网格 + 房子接小路 ──
+  if (placed.length > 0) {
+    const xs = placed.map(p => p.x)
+    const zs = placed.map(p => p.z)
+    const minX = Math.min(...xs), maxX = Math.max(...xs)
+    const minZ = Math.min(...zs), maxZ = Math.max(...zs)
+    const pad = 8
+    const spanX = maxX - minX + pad * 2
+    const spanZ = maxZ - minZ + pad * 2
+
+    const ROAD_GAP_X = 25
+    const ROAD_GAP_Z = 25
+    const numH = Math.max(2, Math.round(spanX / ROAD_GAP_X))
+    const numV = Math.max(2, Math.round(spanZ / ROAD_GAP_Z))
+
+    // 主路（宽，双向，有步道分隔）
+    for (let i = 0; i < numH; i++) {
+      const rx = minX - pad + (spanX + pad * 2) * (i / Math.max(numH - 1, 1))
+      scene.add(createRoad(rx, minZ - pad, rx, maxZ + pad, 2.8))
+    }
+    for (let i = 0; i < numV; i++) {
+      const rz = minZ - pad + (spanZ + pad * 2) * (i / Math.max(numV - 1, 1))
+      scene.add(createRoad(minX - pad, rz, maxX + pad, rz, 2.8))
+    }
+
+    // 每间房子 L 形小路接到最近交叉口
+    for (const { x, z } of placed) {
+      let bestH = null, bestV = null, bestDistH = Infinity, bestDistV = Infinity
+      for (let i = 0; i < numH; i++) {
+        const rx = minX - pad + (spanX + pad * 2) * (i / Math.max(numH - 1, 1))
+        const d = Math.abs(rx - x)
+        if (d < bestDistH) { bestDistH = d; bestH = rx }
+      }
+      for (let i = 0; i < numV; i++) {
+        const rz = minZ - pad + (spanZ + pad * 2) * (i / Math.max(numV - 1, 1))
+        const d = Math.abs(rz - z)
+        if (d < bestDistV) { bestDistV = d; bestV = rz }
+      }
+      if (Math.abs(x - bestH) > 0.5) scene.add(createRoad(x, z, bestH, z, 1.4))
+      if (Math.abs(z - bestV) > 0.5) scene.add(createRoad(bestH, z, bestH, bestV, 1.4))
+    }
   }
 
   // ── 6. Ambient decorations ──
