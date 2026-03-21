@@ -123,10 +123,13 @@ async function scanForGitRepos(dirPath, depth = 3, currentDepth = 0) {
   return repos;
 }
 
+const isDev = process.env.NODE_ENV !== 'production' && !app.isPackaged;
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
+    icon: path.join(__dirname, 'thorp.ico'),
     webPreferences: {
       preload: path.join(__dirname, 'src', 'preload.js'),
       contextIsolation: true,
@@ -134,7 +137,13 @@ function createWindow() {
     },
   });
 
-  mainWindow.loadFile(path.join(__dirname, 'src', 'index.html'));
+  if (isDev) {
+    mainWindow.loadURL('http://localhost:5173');
+    mainWindow.webContents.openDevTools();
+  } else {
+    mainWindow.loadFile(path.join(__dirname, 'dist', 'index.html'));
+  }
+
   mainWindow.on('closed', () => {
     mainWindow = null;
   });

@@ -1,0 +1,655 @@
+<template>
+  <div class="app">
+    <!-- Sidebar -->
+    <nav class="sidebar">
+      <div class="sidebar-brand">
+        <img src="/thorp_icon.png" style="width:30px;height:30px;border-radius:8px;flex-shrink:0" alt="">
+        <span class="sidebar-title">Thorp</span>
+      </div>
+
+      <div class="sidebar-section">{{ t('nav') }}</div>
+
+      <div class="nav-item" :class="{ active: view === 'village' }" @click="view = 'village'">
+        <span class="nav-icon">&#127970;</span>
+        <span class="nav-label">{{ t('village') }}</span>
+      </div>
+
+      <div class="nav-item" :class="{ active: view === 'all' }" @click="view = 'all'">
+        <span class="nav-icon">&#127968;</span>
+        <span class="nav-label">{{ t('allProjects') }}</span>
+        <span class="nav-badge accent">{{ projects.length }}</span>
+      </div>
+
+      <div class="nav-item" :class="{ active: view === 'road' }" @click="view = 'road'">
+        <span class="nav-icon">&#128692;</span>
+        <span class="nav-label">{{ t('road') }}</span>
+      </div>
+
+      <div class="nav-item" :class="{ active: view === 'dirty' }" @click="view = 'dirty'">
+        <span class="nav-icon">&#128679;</span>
+        <span class="nav-label">{{ t('pending') }}</span>
+        <span class="nav-badge" v-if="dirtyCount > 0">{{ dirtyCount }}</span>
+      </div>
+
+      <div class="sidebar-spacer"></div>
+      <div class="sidebar-section">{{ t('stats') }}</div>
+
+      <div class="nav-item" style="cursor:default;pointer-events:none">
+        <span class="nav-icon">&#9679;</span>
+        <span class="nav-label">{{ projects.length }} {{ t('projects') }}</span>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="nav-footer-item" @click="toggleLang">
+          <span class="nav-icon">&#127760;</span>
+          <span class="nav-label">{{ lang === 'zh' ? 'English' : '中文' }}</span>
+        </div>
+      </div>
+    </nav>
+
+    <!-- Main -->
+    <div class="main-wrapper">
+      <header class="topbar">
+        <span class="topbar-title">{{ viewTitle }}</span>
+        <div class="topbar-right">
+          <div class="search-wrap">
+            <span class="search-icon">&#128269;</span>
+            <input type="text" v-model="search" :placeholder="t('search')" class="search-input">
+          </div>
+          <button class="btn btn-icon btn-ghost" @click="refreshAll" :disabled="refreshing" title="Refresh">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+          </button>
+          <button class="btn btn-primary" @click="addDirectory">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            {{ t('addDir') }}
+          </button>
+        </div>
+      </header>
+
+      <div class="content">
+
+        <!-- 3D 村庄 -->
+        <div class="village-container" v-if="view === 'village'">
+          <ThreeVillage
+            :projects="filteredVillageProjects"
+            :lang="lang"
+            :t="t"
+            @open="(p) => openProject(p)"
+            @ctx="(p, e) => showCtx(p, e)"
+          />
+        </div>
+
+        <!-- 小村庄: 树状图 -->
+        <div class="tree-view" v-if="view === 'all'">
+          <div v-if="treeNodes.length === 0" class="empty-state">
+            <div class="empty-icon">&#127969;</div>
+            <p>{{ t('noProjects') }}</p>
+            <p class="empty-hint">{{ t('noProjectsHint') }}</p>
+          </div>
+          <TreeNode
+            v-for="node in treeNodes"
+            :key="node.path"
+            :node="node"
+            :search="search"
+            :lang="lang"
+            :t="t"
+            @open="openProject"
+            @ctx="showCtx"
+          />
+        </div>
+
+        <!-- 道路: 分组卡片 -->
+        <div class="road-grid" v-else-if="view === 'road'">
+          <div v-if="roadGroups.length === 0" class="empty-state">
+            <div class="empty-icon">&#128692;</div>
+            <p>{{ t('noProjects') }}</p>
+            <p class="empty-hint">{{ t('noProjectsHint') }}</p>
+          </div>
+          <div class="road-group" v-for="group in roadGroups" :key="group.path">
+            <div class="road-group-header">
+              <span class="road-group-path">{{ group.path }}</span>
+              <span class="road-group-count">{{ group.children.length }} {{ t('projects') }}</span>
+            </div>
+            <div class="projects-grid">
+              <div
+                v-for="p in group.children"
+                :key="p.id"
+                class="project-card"
+                :class="{ dirty: p.status?.isDirty }"
+                tabindex="0"
+                @click="openProject(p)"
+                @contextmenu.prevent="showCtx(p, $event)"
+                @keydown.enter="openProject(p)"
+              >
+                <div class="card-header">
+                  <div class="card-name">{{ p.name }}</div>
+                  <div class="card-dot" v-if="p.status?.isDirty"></div>
+                </div>
+                <div class="card-git">
+                  <span class="card-branch">{{ p.status?.branch || '—' }}</span>
+                  <span class="card-commit">{{ p.status?.commitHash || '—' }}</span>
+                  <span class="card-msg" v-if="p.status?.commitMessage">
+                    {{ p.status.commitMessage.length > 28 ? p.status.commitMessage.slice(0, 28) + '…' : p.status.commitMessage }}
+                  </span>
+                </div>
+                <div class="card-commands" v-if="p.commands?.length > 0">
+                  <button
+                    v-for="(c, i) in p.commands.slice(0, 3)"
+                    :key="i"
+                    class="cmd-chip"
+                    @click.stop="runCmd(p.path, c.value)"
+                  >{{ c.name }}</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 待处理: 卡片 -->
+        <div class="projects-grid" v-else>
+          <div v-if="filteredProjects.length === 0" class="empty-state">
+            <div class="empty-icon">&#127942;</div>
+            <p>{{ projects.length === 0 ? t('noProjects') : t('noProjectsDirty') }}</p>
+            <p class="empty-hint">{{ projects.length === 0 ? t('noProjectsHint') : t('noProjectsDirtyHint') }}</p>
+          </div>
+          <div
+            v-for="p in filteredProjects"
+            :key="p.id"
+            class="project-card dirty"
+            tabindex="0"
+            @click="openProject(p)"
+            @contextmenu.prevent="showCtx(p, $event)"
+            @keydown.enter="openProject(p)"
+          >
+            <div class="card-header">
+              <div class="card-name">{{ p.name }}</div>
+              <div class="card-dot"></div>
+            </div>
+            <div class="card-path" :title="p.path">{{ p.path }}</div>
+            <div class="card-git">
+              <span class="card-branch">{{ p.status?.branch || '—' }}</span>
+              <span class="card-commit">{{ p.status?.commitHash || '—' }}</span>
+              <span class="card-msg" v-if="p.status?.commitMessage">{{ p.status.commitMessage.length > 28 ? p.status.commitMessage.slice(0, 28) + '…' : p.status.commitMessage }}</span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Context Menu -->
+    <div
+      v-if="ctxMenu.show"
+      class="context-menu"
+      :style="{ left: ctxMenu.x + 'px', top: ctxMenu.y + 'px' }"
+    >
+      <div class="ctx-item" @click="ctxAction('ide')"><span class="ctx-icon">&#8599;</span>{{ t('openIDE') }}</div>
+      <div class="ctx-item" @click="ctxAction('explorer')"><span class="ctx-icon">&#128193;</span>{{ t('openExplorer') }}</div>
+      <div class="ctx-item" @click="ctxAction('terminal')"><span class="ctx-icon">&#9654;</span>{{ t('openTerminal') }}</div>
+      <div class="ctx-divider"></div>
+      <div class="ctx-item" @click="ctxAction('cmds')"><span class="ctx-icon">&#9881;</span>{{ t('editCommands') }}</div>
+      <div class="ctx-divider"></div>
+      <div class="ctx-item danger" @click="ctxAction('remove')"><span class="ctx-icon">&#10005;</span>{{ t('remove') }}</div>
+    </div>
+
+    <!-- Command Modal -->
+    <div class="modal-backdrop" :class="{ active: modal.show }" @click.self="closeModal">
+      <div class="modal">
+        <h3 class="modal-title">{{ t('customCmds') }}</h3>
+        <p class="modal-sub">{{ t('cmdTip') }}</p>
+        <div class="cmd-rows">
+          <div class="cmd-row" v-for="(cmd, i) in modal.commands" :key="i">
+            <input type="text" v-model="cmd.name" :placeholder="t('cmdName')">
+            <input type="text" v-model="cmd.value" :placeholder="t('cmdValue')">
+            <button class="cmd-remove" @click="modal.commands.splice(i, 1)">×</button>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-ghost btn-sm" @click="modal.commands.push({ name: '', value: '' })">+ {{ t('add') }}</button>
+          <div class="modal-footer-right">
+            <button class="btn btn-ghost btn-sm" @click="closeModal">{{ t('cancel') }}</button>
+            <button class="btn btn-primary btn-sm" @click="saveModal">{{ t('save') }}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast -->
+    <div class="toast" :class="{ active: toast.show }">{{ toast.msg }}</div>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed, onMounted, h } from 'vue'
+import ThreeVillage from './components/ThreeVillage.vue'
+
+// ── i18n ──
+const i18n = {
+  zh: {
+    nav: '导航', allProjects: '小村庄', road: '道路', pending: '待处理', stats: '统计', village: '远景',
+    projects: '个项目', search: '搜索项目...', addDir: '添加目录',
+    openIDE: '用编辑器打开', openExplorer: '在文件夹显示', openTerminal: '在终端打开',
+    editCommands: '编辑命令', remove: '移除', customCmds: '自定义命令',
+    cmdTip: '点击卡片即可快速运行', cmdName: '名称', cmdValue: '命令',
+    add: '添加', cancel: '取消', save: '保存', scanning: '正在扫描目录...',
+    added: '已添加 {n} 个项目',
+    noProjects: '暂无项目', noProjectsHint: '点击右上角「添加目录」开始扫描',
+    noProjectsDirty: '没有待处理的项目', noProjectsDirtyHint: '所有项目都已同步',
+  },
+  en: {
+    nav: 'NAV', allProjects: 'Thorp', road: 'Road', pending: 'Pending', stats: 'STATS', village: 'Overview',
+    projects: 'projects', search: 'Search projects...', addDir: 'Add Directory',
+    openIDE: 'Open in Editor', openExplorer: 'Show in Folder', openTerminal: 'Open in Terminal',
+    editCommands: 'Edit Commands', remove: 'Remove', customCmds: 'Custom Commands',
+    cmdTip: 'Click to run quickly', cmdName: 'Name', cmdValue: 'Command',
+    add: 'Add', cancel: 'Cancel', save: 'Save', scanning: 'Scanning directory...',
+    added: 'Added {n} projects',
+    noProjects: 'No projects', noProjectsHint: 'Click "Add Directory" to start',
+    noProjectsDirty: 'No pending projects', noProjectsDirtyHint: 'All projects are up to date',
+  },
+}
+const lang = ref('zh')
+const t = (k) => i18n[lang.value][k] || k
+
+// ── State ──
+const projects = ref([])
+const view = ref('all')
+const search = ref('')
+const refreshing = ref(false)
+const ctxProject = ref(null)
+const ctxMenu = ref({ show: false, x: 0, y: 0 })
+const modal = ref({ show: false, project: null, commands: [] })
+const toast = ref({ show: false, msg: '' })
+
+// ── Computed ──
+const dirtyCount = computed(() => projects.value.filter(p => p.status?.isDirty).length)
+
+const filteredProjects = computed(() => {
+  let list = projects.value.filter(p => p.status?.isDirty)
+  if (search.value) {
+    const q = search.value.toLowerCase()
+    list = list.filter(p => p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q))
+  }
+  return list
+})
+
+const viewTitle = computed(() => {
+  const map = { all: t('allProjects'), road: t('road'), dirty: t('pending'), village: t('village') }
+  return map[view.value] || t('allProjects')
+})
+
+const filteredVillageProjects = computed(() => {
+  let list = projects.value
+  if (search.value) {
+    const q = search.value.toLowerCase()
+    list = list.filter(p => p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q))
+  }
+  return list
+})
+
+// ── 道路: 按父目录分组 ──
+const roadGroups = computed(() => {
+  let list = projects.value
+  if (search.value) {
+    const q = search.value.toLowerCase()
+    list = list.filter(p => p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q))
+  }
+  const map = {}
+  for (const p of list) {
+    const parent = p.path.split(/[/\\]/).slice(0, -1).join('/')
+    if (!map[parent]) map[parent] = { path: parent, children: [] }
+    map[parent].children.push(p)
+  }
+  return Object.values(map).sort((a, b) => b.children.length - a.children.length)
+})
+
+// ── 小村庄: 树状结构 ──
+const treeNodes = computed(() => {
+  let list = projects.value
+  if (search.value) {
+    const q = search.value.toLowerCase()
+    list = list.filter(p => p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q))
+  }
+  return buildTree(list)
+})
+
+function buildTree(projects) {
+  const root = {}
+  for (const p of projects) {
+    const parts = p.path.split(/[/\\]/)
+    let current = root
+    for (let i = 0; i < parts.length - 1; i++) {
+      const part = parts[i]
+      if (!current[part]) current[part] = { _children: {} }
+      current = current[part]._children
+    }
+    const name = parts[parts.length - 1]
+    if (!current[name]) current[name] = { _projects: [] }
+    current[name]._projects.push(p)
+  }
+  return Object.entries(root).map(([name, node]) => parseNode(name, node))
+}
+
+function parseNode(name, node) {
+  const n = { name, children: [], projects: node._projects || [] }
+  for (const [k, v] of Object.entries(node._children || {})) {
+    n.children.push(parseNode(k, v))
+  }
+  n.children.sort((a, b) => b.children.length + b.projects.length - a.children.length - a.projects.length)
+  return n
+}
+
+// ── Toast ──
+let toastTimer = null
+function showToast(msg) {
+  toast.value.msg = msg
+  toast.value.show = true
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => toast.value.show = false, 2200)
+}
+
+// ── API ──
+async function loadProjects() {
+  projects.value = await window.electronAPI.getAllProjects()
+  await refreshStatus()
+}
+
+async function refreshStatus() {
+  projects.value = await window.electronAPI.refreshAllStatus(JSON.parse(JSON.stringify(projects.value)))
+  await window.electronAPI.saveProjects(JSON.parse(JSON.stringify(projects.value)))
+}
+
+async function refreshAll() {
+  if (refreshing.value) return
+  refreshing.value = true
+  showToast(t('scanning'))
+  await refreshStatus()
+  refreshing.value = false
+}
+
+async function addDirectory() {
+  const dirPath = await window.electronAPI.selectDirectory()
+  if (!dirPath) return
+  showToast(t('scanning'))
+  const repos = await window.electronAPI.scanDirectory(dirPath)
+  let n = 0
+  for (const rp of repos) {
+    if (!projects.value.some(p => p.path === rp)) {
+      const st = await window.electronAPI.getProjectStatus(rp)
+      const name = rp.split(/[/\\]/).pop()
+      projects.value.push({ id: Date.now() + Math.random(), path: rp, name, commands: [], addedAt: new Date().toISOString(), status: st })
+      n++
+    }
+  }
+  await window.electronAPI.saveProjects(JSON.parse(JSON.stringify(projects.value)))
+  if (n > 0) showToast(t('added').replace('{n}', n))
+}
+
+function openProject(p) { window.electronAPI.openProject(p.path) }
+function runCmd(path, cmd) { window.electronAPI.runCustomCommand(path, cmd) }
+
+function removeProject(id) {
+  projects.value = projects.value.filter(p => p.id !== id)
+  window.electronAPI.saveProjects(JSON.parse(JSON.stringify(projects.value)))
+}
+
+function showCtx(p, e) {
+  ctxProject.value = p
+  ctxMenu.value = { show: true, x: e.clientX, y: e.clientY }
+  setTimeout(() => {
+    const menu = document.querySelector('.context-menu')
+    if (menu) {
+      const r = menu.getBoundingClientRect()
+      if (r.right > innerWidth) ctxMenu.value.x = innerWidth - r.width - 8
+      if (r.bottom > innerHeight) ctxMenu.value.y = innerHeight - r.height - 8
+    }
+  }, 0)
+}
+
+function ctxAction(type) {
+  const p = ctxProject.value
+  ctxMenu.value.show = false
+  if (!p) return
+  switch (type) {
+    case 'ide': window.electronAPI.openProject(p.path); break
+    case 'explorer': window.electronAPI.openInExplorer(p.path); break
+    case 'terminal': window.electronAPI.openInTerminal(p.path); break
+    case 'cmds': showModal(p); break
+    case 'remove': removeProject(p.id); break
+  }
+}
+
+function showModal(p) {
+  modal.value.project = p
+  modal.value.commands = JSON.parse(JSON.stringify(p.commands || []))
+  modal.value.show = true
+}
+
+async function saveModal() {
+  if (modal.value.project) {
+    modal.value.project.commands = modal.value.commands.filter(c => c.name.trim() && c.value.trim())
+    await window.electronAPI.saveProjects(JSON.parse(JSON.stringify(projects.value)))
+  }
+  closeModal()
+}
+
+function closeModal() { modal.value.show = false }
+
+async function toggleLang() {
+  lang.value = lang.value === 'zh' ? 'en' : 'zh'
+  await window.electronAPI.saveSettings({ lang: lang.value })
+}
+
+// ── Tree Node Component ──
+const TreeNode = {
+  props: ['node', 'search', 'lang', 't'],
+  setup(props, { emit }) {
+    const expanded = ref(true)
+
+    const visibleChildren = computed(() => {
+      if (!props.search) return props.node.children
+      return props.node.children.filter(c => matchesSearch(c, props.search))
+    })
+
+    const visibleProjects = computed(() => {
+      if (!props.search) return props.node.projects
+      const q = props.search.toLowerCase()
+      return props.node.projects.filter(p => p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q))
+    })
+
+    function matchesSearch(node, q) {
+      const qq = q.toLowerCase()
+      if (node.name.toLowerCase().includes(qq)) return true
+      if (node.projects.some(p => p.name.toLowerCase().includes(qq) || p.path.toLowerCase().includes(qq))) return true
+      return node.children.some(c => matchesSearch(c, q))
+    }
+
+    return () => {
+      const node = props.node
+      const children = visibleChildren.value
+      const projs = visibleProjects.value
+      const hasContent = children.length > 0 || projs.length > 0
+      if (!hasContent) return null
+
+      return h('div', { class: 'tree-node' }, [
+        h('div', { class: 'tree-item', onClick: () => expanded.value = !expanded.value }, [
+          h('span', { class: 'tree-arrow', style: { transform: expanded.value ? 'rotate(90deg)' : '' } }, '▶'),
+          h('span', { class: 'tree-icon' }, '📁'),
+          h('span', { class: 'tree-name' }, node.name),
+          h('span', { class: 'tree-count' }, `(${children.length + projs.length})`),
+        ]),
+        expanded.value ? [
+          ...children.map(c => h(TreeNode, { key: c.name, node: c, search: props.search, lang: props.lang, t: props.t, onOpen: (p) => emit('open', p), onCtx: (p, e) => emit('ctx', p, e) })),
+          ...projs.map(p => h('div', {
+            key: p.id,
+            class: `tree-project ${p.status?.isDirty ? 'dirty' : ''}`,
+            onClick: () => emit('open', p),
+            onContextmenu: (e) => { e.preventDefault(); emit('ctx', p, e) },
+          }, [
+            h('span', { class: 'tree-dot', style: { background: p.status?.isDirty ? 'var(--dirty)' : 'transparent' } }, ''),
+            h('span', { class: 'tree-pname' }, p.name),
+            h('span', { class: 'tree-branch' }, p.status?.branch || '—'),
+          ])),
+        ] : null,
+      ])
+    }
+  }
+}
+
+// ── Lifecycle ──
+onMounted(async () => {
+  const s = await window.electronAPI.getSettings()
+  lang.value = s.lang || 'zh'
+  await loadProjects()
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.context-menu')) ctxMenu.value.show = false
+  })
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { ctxMenu.value.show = false; closeModal() }
+  })
+})
+</script>
+
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --bg: #0D1117; --bg2: #161B22;
+  --surface: rgba(255,255,255,0.04); --surface-hover: rgba(255,255,255,0.07); --surface-active: rgba(255,255,255,0.09);
+  --border: rgba(255,255,255,0.08); --border-hover: rgba(255,255,255,0.15);
+  --text: #FFF8DC; --text-secondary: rgba(255,255,255,0.45); --text-tertiary: rgba(255,255,255,0.25);
+  --accent: #F0A500; --accent-2: #FFD93D; --accent-bg: rgba(240,165,0,0.12);
+  --dirty: #FF6B35; --dirty-bg: rgba(255,107,53,0.1);
+  --sidebar-w: 220px; --header-h: 64px; --radius: 12px; --radius-sm: 8px;
+}
+
+.app {
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+  background: var(--bg); color: var(--text); min-height: 100vh; height: 100vh;
+  -webkit-font-smoothing: antialiased; display: flex; overflow: hidden;
+}
+
+/* ── Sidebar ── */
+.sidebar { width: var(--sidebar-w); min-height: 100vh; background: rgba(255,255,255,0.015); border-right: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+.sidebar-brand { padding: 20px 16px 16px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--border); margin-bottom: 8px; }
+.sidebar-title { font-size: 15px; font-weight: 600; }
+.sidebar-section { padding: 8px 16px 4px; font-size: 10.5px; font-weight: 600; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.6px; }
+.nav-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; margin: 2px 8px; border-radius: var(--radius-sm); font-size: 13.5px; color: var(--text-secondary); cursor: pointer; transition: all 0.15s ease; position: relative; user-select: none; }
+.nav-item:hover { background: var(--surface-hover); color: var(--text); }
+.nav-item.active { background: var(--surface-active); color: var(--text); }
+.nav-item.active::before { content: ''; position: absolute; left: -8px; top: 50%; transform: translateY(-50%); width: 3px; height: 20px; background: var(--accent); border-radius: 0 3px 3px 0; }
+.nav-icon { font-size: 16px; width: 18px; text-align: center; flex-shrink: 0; }
+.nav-label { flex: 1; }
+.nav-badge { background: var(--dirty); color: #fff; font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 10px; min-width: 18px; text-align: center; }
+.nav-badge.accent { background: var(--accent); }
+.sidebar-spacer { flex: 1; }
+.sidebar-footer { padding: 12px 8px; border-top: 1px solid var(--border); }
+.nav-footer-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; margin: 2px 0; border-radius: var(--radius-sm); font-size: 13px; color: var(--text-secondary); cursor: pointer; transition: all 0.15s; }
+.nav-footer-item:hover { background: var(--surface-hover); color: var(--text); }
+
+/* ── Main ── */
+.main-wrapper { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.topbar { height: var(--header-h); display: flex; align-items: center; justify-content: space-between; padding: 0 28px; border-bottom: 1px solid var(--border); background: rgba(10,10,11,0.6); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); position: sticky; top: 0; z-index: 50; flex-shrink: 0; }
+.topbar-title { font-size: 15px; font-weight: 600; }
+.topbar-right { display: flex; align-items: center; gap: 8px; }
+.search-wrap { position: relative; display: flex; align-items: center; }
+.search-icon { position: absolute; left: 10px; color: var(--text-tertiary); font-size: 13px; pointer-events: none; }
+.search-input { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 12px 6px 32px; color: var(--text); font-size: 13px; width: 200px; transition: all 0.2s; }
+.search-input::placeholder { color: var(--text-tertiary); }
+.search-input:focus { outline: none; border-color: var(--border-hover); width: 260px; }
+
+/* ── Buttons ── */
+.btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border: none; border-radius: var(--radius-sm); font-size: 13px; font-weight: 500; cursor: pointer; transition: all 0.15s; white-space: nowrap; background: none; font-family: inherit; }
+.btn-primary { background: var(--accent); color: #0D1117; }
+.btn-primary:hover { background: var(--accent-2); }
+.btn-ghost { background: var(--surface); color: var(--text-secondary); border: 1px solid var(--border); }
+.btn-ghost:hover { background: var(--surface-hover); color: var(--text); border-color: var(--border-hover); }
+.btn-icon { width: 34px; height: 34px; padding: 0; justify-content: center; }
+.btn-sm { padding: 6px 12px; font-size: 12px; }
+
+/* ── Content ── */
+.content { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+.content > *:not(.village-container) { padding: 28px; }
+
+/* ── 3D 村庄 ── */
+.village-container { flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; padding: 0 !important; height: 100%; }
+.village-container .village-wrap { flex: 1; min-height: 0; display: flex; }
+.village-container canvas { flex: 1; min-height: 0; width: 100% !important; }
+
+/* ── 树状图 ── */
+.tree-view { font-size: 13.5px; }
+.tree-node { padding-left: 16px; }
+.tree-item { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 6px; cursor: pointer; color: var(--text-secondary); transition: all 0.15s; user-select: none; }
+.tree-item:hover { background: var(--surface-hover); color: var(--text); }
+.tree-arrow { font-size: 10px; color: var(--text-tertiary); transition: transform 0.15s; display: inline-block; width: 12px; flex-shrink: 0; }
+.tree-icon { font-size: 14px; }
+.tree-name { flex: 1; font-weight: 500; color: var(--text); }
+.tree-count { font-size: 11px; color: var(--text-tertiary); }
+.tree-project { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 48px; border-radius: 6px; cursor: pointer; transition: all 0.15s; }
+.tree-project:hover { background: var(--surface-hover); }
+.tree-project.dirty .tree-pname { color: var(--accent); }
+.tree-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+.tree-project.dirty .tree-dot { background: var(--dirty); box-shadow: 0 0 4px var(--dirty); }
+.tree-pname { color: var(--text); font-weight: 500; }
+.tree-branch { font-size: 11px; color: var(--accent-2); font-family: 'SF Mono', monospace; margin-left: auto; }
+
+/* ── 道路: 分组 ── */
+.road-grid { display: flex; flex-direction: column; gap: 28px; }
+.road-group {}
+.road-group-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.road-group-path { font-size: 12px; color: var(--text-tertiary); font-family: 'SF Mono', monospace; }
+.road-group-count { font-size: 11px; color: var(--text-tertiary); }
+
+/* ── 卡片 ── */
+.projects-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.project-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; cursor: pointer; transition: all 0.2s ease; position: relative; outline: none; }
+.project-card:hover { background: var(--surface-hover); border-color: var(--border-hover); transform: translateY(-1px); }
+.project-card:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(240,165,0,0.2); }
+.project-card.dirty { background: var(--dirty-bg); border-color: rgba(255,107,53,0.2); }
+.project-card.dirty:hover { border-color: rgba(255,107,53,0.38); }
+.card-header { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 10px; }
+.card-name { font-size: 14px; font-weight: 600; color: var(--text); line-height: 1.4; word-break: break-word; flex: 1; padding-right: 8px; }
+.card-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dirty); flex-shrink: 0; margin-top: 6px; box-shadow: 0 0 6px var(--dirty); }
+.card-path { font-size: 11px; color: var(--text-tertiary); font-family: 'SF Mono', monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 12px; }
+.card-git { display: flex; align-items: center; gap: 8px; font-size: 12px; min-width: 0; }
+.card-branch { display: inline-flex; align-items: center; gap: 4px; background: var(--accent-bg); color: var(--accent-2); padding: 3px 8px; border-radius: 6px; font-weight: 500; font-size: 11px; max-width: 110px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
+.card-commit { color: var(--text-tertiary); font-family: 'SF Mono', monospace; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-msg { color: var(--text-secondary); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+.card-commands { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.cmd-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; background: rgba(255,255,255,0.04); border: 1px solid var(--border); border-radius: 6px; font-size: 11px; color: var(--text-secondary); cursor: pointer; transition: all 0.15s; }
+.cmd-chip:hover { background: rgba(240,165,0,0.12); border-color: rgba(240,165,0,0.25); color: var(--accent-2); }
+
+/* ── Empty ── */
+.empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 100px 20px; gap: 10px; }
+.empty-icon { font-size: 44px; opacity: 0.25; }
+.empty-state p { font-size: 14px; color: var(--text-tertiary); }
+.empty-hint { font-size: 12px !important; opacity: 0.6; }
+
+/* ── Context Menu ── */
+.context-menu { position: fixed; background: rgba(28,28,30,0.97); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); border: 1px solid rgba(255,255,255,0.09); border-radius: 12px; padding: 6px; min-width: 180px; box-shadow: 0 16px 48px rgba(0,0,0,0.55); z-index: 200; }
+.ctx-item { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px; font-size: 13px; color: var(--text); cursor: pointer; transition: background 0.1s; }
+.ctx-item:hover { background: rgba(255,255,255,0.06); }
+.ctx-item.danger { color: #ff5f5f; }
+.ctx-divider { height: 1px; background: rgba(255,255,255,0.06); margin: 4px 8px; }
+.ctx-icon { font-size: 14px; opacity: 0.6; width: 16px; text-align: center; }
+
+/* ── Modal ── */
+.modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.6); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); display: none; justify-content: center; align-items: center; z-index: 300; padding: 20px; }
+.modal-backdrop.active { display: flex; }
+.modal { background: rgba(26,26,28,0.98); border: 1px solid rgba(255,255,255,0.09); border-radius: 16px; padding: 24px; width: 100%; max-width: 440px; box-shadow: 0 24px 64px rgba(0,0,0,0.55); }
+.modal-title { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+.modal-sub { font-size: 12px; color: var(--text-tertiary); margin-bottom: 20px; }
+.cmd-rows { display: flex; flex-direction: column; gap: 8px; }
+.cmd-row { display: flex; gap: 8px; align-items: center; }
+.cmd-row input { flex: 1; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 8px 12px; color: var(--text); font-size: 13px; font-family: inherit; transition: border-color 0.15s; }
+.cmd-row input:focus { outline: none; border-color: var(--accent); }
+.cmd-row input::placeholder { color: var(--text-tertiary); }
+.cmd-remove { width: 32px; height: 32px; flex-shrink: 0; background: rgba(255,95,95,0.1); border: none; border-radius: 8px; color: #ff5f5f; cursor: pointer; font-size: 16px; display: flex; align-items: center; justify-content: center; transition: background 0.15s; }
+.cmd-remove:hover { background: rgba(255,95,95,0.2); }
+.modal-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 20px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.06); }
+.modal-footer-right { display: flex; gap: 8px; }
+
+/* ── Toast ── */
+.toast { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%) translateY(20px); background: rgba(38,38,42,0.97); border: 1px solid rgba(255,255,255,0.09); color: var(--text); padding: 10px 20px; border-radius: 10px; font-size: 13px; font-weight: 500; opacity: 0; transition: all 0.25s ease; pointer-events: none; z-index: 1000; white-space: nowrap; }
+.toast.active { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
