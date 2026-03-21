@@ -39,6 +39,14 @@
         <span class="nav-label">{{ projects.length }} {{ t('projects') }}</span>
       </div>
 
+      <div class="sidebar-section">{{ t('ideSettings') }}</div>
+
+      <div class="nav-item" @click="showIdeModal = true">
+        <span class="nav-icon">&#128421;</span>
+        <span class="nav-label">{{ t('manageIde') }}</span>
+        <span class="nav-badge accent" v-if="ides.length > 0">{{ ides.length }}</span>
+      </div>
+
       <div class="sidebar-footer">
         <div class="nav-footer-item" @click="toggleLang">
           <span class="nav-icon">&#127760;</span>
@@ -63,6 +71,21 @@
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
             {{ t('addDir') }}
           </button>
+          <div class="drive-wrap" ref="driveWrap">
+            <button class="btn btn-ghost" @click="toggleDriveMenu" :disabled="scanningDrive">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+              {{ scanningDrive ? '...' : t('scanDrive') }}
+            </button>
+            <div class="drive-menu" v-if="driveMenuShow">
+              <div v-if="drives.length === 0 && !drivesLoaded" class="drive-loading">{{ t('loading') }}</div>
+              <div v-else-if="drives.length === 0" class="drive-empty">{{ t('noDrives') }}</div>
+              <div v-else>
+                <div class="drive-item" v-for="d in drives" :key="d" @click="scanDrive(d)">
+                  {{ d }}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </header>
 
@@ -123,7 +146,15 @@
               >
                 <div class="card-header">
                   <div class="card-name">{{ p.name }}</div>
-                  <div class="card-dot" v-if="p.status?.isDirty"></div>
+                  <div class="card-actions">
+                    <button
+                      v-if="detectIde(p) && getIdePath(detectIde(p))"
+                      class="ide-btn"
+                      :title="detectIde(p)"
+                      @click.stop="openWithIde(p, detectIde(p))"
+                    ><img :src="getIdeSvg(detectIde(p))" class="ide-svg"></button>
+                    <div class="card-dot" v-if="p.status?.isDirty"></div>
+                  </div>
                 </div>
                 <div class="card-git">
                   <span class="card-branch">{{ p.status?.branch || '—' }}</span>
@@ -214,6 +245,35 @@
       </div>
     </div>
 
+    <!-- IDE Settings Modal -->
+    <div class="modal-backdrop" :class="{ active: showIdeModal }" @click.self="showIdeModal = false">
+      <div class="modal">
+        <h3 class="modal-title">{{ t('manageIde') }}</h3>
+        <p class="modal-sub">{{ t('ideTip') }}</p>
+        <div class="ide-list">
+          <div class="ide-row" v-for="(ide, i) in ides" :key="i">
+            <img v-if="ide.name" :src="getIdeSvg(ide.name)" class="ide-svg">
+            <span v-else class="ide-emoji">🛠️</span>
+            <input type="text" v-model="ide.name" class="ide-name-input" :placeholder="t('ideName')">
+            <input type="text" v-model="ide.path" class="ide-path-input" :placeholder="t('idePath')">
+            <button class="ide-browse-btn" @click="browseIde(i)">&#128194;</button>
+            <button class="ide-remove-btn" @click="removeIde(i)">×</button>
+          </div>
+          <div class="ide-row add-ide-row" @click="addIde">
+            <span class="ide-emoji">➕</span>
+            <span class="add-ide-label">{{ t('addIde') }}</span>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <div></div>
+          <div class="modal-footer-right">
+            <button class="btn btn-ghost btn-sm" @click="showIdeModal = false">{{ t('close') }}</button>
+            <button class="btn btn-primary btn-sm" @click="saveIdes">{{ t('save') }}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Toast -->
     <div class="toast" :class="{ active: toast.show }">{{ toast.msg }}</div>
   </div>
@@ -227,9 +287,11 @@ import ThreeVillage from './components/ThreeVillage.vue'
 const i18n = {
   zh: {
     nav: '导航', allProjects: '小村庄', road: '道路', pending: '待处理', stats: '统计', village: '远景',
-    projects: '个项目', search: '搜索项目...', addDir: '添加目录',
+    projects: '个项目', search: '搜索项目...', addDir: '添加目录', scanDrive: '扫描磁盘', loading: '加载中...', noDrives: '未找到磁盘',
     openIDE: '用编辑器打开', openExplorer: '在文件夹显示', openTerminal: '在终端打开',
     editCommands: '编辑命令', remove: '移除', customCmds: '自定义命令',
+    ideSettings: 'IDE 设置', manageIde: '管理 IDE', ideTip: '添加 IDE 路径，支持自动识别项目类型并打开',
+    ideName: 'IDE 名称', idePath: '可执行文件路径', addIde: '添加 IDE', close: '关闭',
     cmdTip: '点击卡片即可快速运行', cmdName: '名称', cmdValue: '命令',
     add: '添加', cancel: '取消', save: '保存', scanning: '正在扫描目录...',
     added: '已添加 {n} 个项目',
@@ -238,9 +300,11 @@ const i18n = {
   },
   en: {
     nav: 'NAV', allProjects: 'Thorp', road: 'Road', pending: 'Pending', stats: 'STATS', village: 'Overview',
-    projects: 'projects', search: 'Search projects...', addDir: 'Add Directory',
+    projects: 'projects', search: 'Search projects...', addDir: 'Add Directory', scanDrive: 'Scan Drive', loading: 'Loading...', noDrives: 'No drives found',
     openIDE: 'Open in Editor', openExplorer: 'Show in Folder', openTerminal: 'Open in Terminal',
     editCommands: 'Edit Commands', remove: 'Remove', customCmds: 'Custom Commands',
+    ideSettings: 'IDE SETTINGS', manageIde: 'Manage IDE', ideTip: 'Add IDE paths for auto-detection',
+    ideName: 'IDE Name', idePath: 'Executable path', addIde: 'Add IDE', close: 'Close',
     cmdTip: 'Click to run quickly', cmdName: 'Name', cmdValue: 'Command',
     add: 'Add', cancel: 'Cancel', save: 'Save', scanning: 'Scanning directory...',
     added: 'Added {n} projects',
@@ -260,6 +324,13 @@ const ctxProject = ref(null)
 const ctxMenu = ref({ show: false, x: 0, y: 0 })
 const modal = ref({ show: false, project: null, commands: [] })
 const toast = ref({ show: false, msg: '' })
+const drives = ref([])
+const drivesLoaded = ref(false)
+const driveMenuShow = ref(false)
+const scanningDrive = ref(false)
+const driveWrap = ref(null)
+const ides = ref([])
+const showIdeModal = ref(false)
 
 // ── Computed ──
 const dirtyCount = computed(() => projects.value.filter(p => p.status?.isDirty).length)
@@ -348,6 +419,65 @@ function showToast(msg) {
   toastTimer = setTimeout(() => toast.value.show = false, 2200)
 }
 
+// ── IDE Management ──
+function getIdeSvg(name) {
+  const n = (name || '').toLowerCase()
+  if (n.includes('unity')) return '/ide/unity.svg'
+  if (n.includes('godot')) return '/ide/godot.svg'
+  if (n.includes('vscode')) return '/ide/vscode.svg'
+  if (n.includes('visual studio') || n.includes('visualstudio')) return '/ide/visualstudio.svg'
+  return '/ide/folder.svg'
+}
+
+function getIdePath(name) {
+  const ide = ides.value.find(i => (i.name || '').toLowerCase().includes(name.toLowerCase()))
+  return ide?.path || null
+}
+
+// Auto-detect project type from path
+const PROJECT_SIGNATURES = [
+  { name: 'Unity', key: 'Assets', patterns: ['project.config', 'Packages/manifest.json', 'Assembly-CSharp.csproj'] },
+  { name: 'Godot', key: '.godot' },
+  { name: 'Unreal', key: '.uproject' },
+  { name: 'VSCode', key: '.vscode' },
+  { name: 'JetBrains', key: '.idea' },
+]
+
+function detectIde(project) {
+  const p = project.path
+  for (const sig of PROJECT_SIGNATURES) {
+    if (p.includes(sig.name)) return sig.name
+  }
+  return null
+}
+
+async function addIde() {
+  ides.value.push({ name: '', path: '' })
+}
+
+function removeIde(i) {
+  ides.value.splice(i, 1)
+}
+
+async function browseIde(i) {
+  const exe = await window.electronAPI.selectExe()
+  if (!exe) return
+  ides.value[i].path = exe
+  // Auto-fill name from filename
+  const name = exe.split(/[/\\]/).pop().replace(/\.[^.]+$/, '')
+  if (!ides.value[i].name) ides.value[i].name = name
+}
+
+async function saveIdes() {
+  await window.electronAPI.saveIdeSettings(JSON.parse(JSON.stringify(ides.value)))
+  showIdeModal.value = false
+}
+
+async function openWithIde(p, ideName) {
+  const path = getIdePath(ideName)
+  if (path) window.electronAPI.openWithIde(p.path, path)
+}
+
 // ── API ──
 async function loadProjects() {
   projects.value = await window.electronAPI.getAllProjects()
@@ -383,6 +513,35 @@ async function addDirectory() {
   }
   await window.electronAPI.saveProjects(JSON.parse(JSON.stringify(projects.value)))
   if (n > 0) showToast(t('added').replace('{n}', n))
+}
+
+async function toggleDriveMenu() {
+  if (driveMenuShow.value) { driveMenuShow.value = false; return }
+  driveMenuShow.value = true
+  if (!drivesLoaded.value) {
+    drives.value = await window.electronAPI.getDrives()
+    drivesLoaded.value = true
+  }
+}
+
+async function scanDrive(drivePath) {
+  driveMenuShow.value = false
+  scanningDrive.value = true
+  showToast(t('scanning'))
+  const repos = await window.electronAPI.scanDrive(drivePath)
+  let n = 0
+  for (const rp of repos) {
+    if (!projects.value.some(p => p.path === rp)) {
+      const st = await window.electronAPI.getProjectStatus(rp)
+      const name = rp.split(/[/\\]/).pop()
+      projects.value.push({ id: Date.now() + Math.random(), path: rp, name, commands: [], addedAt: new Date().toISOString(), status: st })
+      n++
+    }
+  }
+  await window.electronAPI.saveProjects(JSON.parse(JSON.stringify(projects.value)))
+  scanningDrive.value = false
+  if (n > 0) showToast(t('added').replace('{n}', n))
+  else showToast(t('noProjects'))
 }
 
 function openProject(p) { window.electronAPI.openProject(p.path) }
@@ -500,9 +659,11 @@ const TreeNode = {
 onMounted(async () => {
   const s = await window.electronAPI.getSettings()
   lang.value = s.lang || 'zh'
+  ides.value = await window.electronAPI.getIdeSettings()
   await loadProjects()
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.context-menu')) ctxMenu.value.show = false
+    if (!e.target.closest('.drive-wrap')) driveMenuShow.value = false
   })
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { ctxMenu.value.show = false; closeModal() }
@@ -652,4 +813,41 @@ onMounted(async () => {
 /* ── Toast ── */
 .toast { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%) translateY(20px); background: rgba(38,38,42,0.97); border: 1px solid rgba(255,255,255,0.09); color: var(--text); padding: 10px 20px; border-radius: 10px; font-size: 13px; font-weight: 500; opacity: 0; transition: all 0.25s ease; pointer-events: none; z-index: 1000; white-space: nowrap; }
 .toast.active { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* ── Drive menu ── */
+.drive-wrap { position: relative; }
+.drive-menu {
+  position: absolute; right: 0; top: calc(100% + 6px);
+  background: rgba(26,26,28,0.97); backdrop-filter: blur(16px);
+  border: 1px solid rgba(255,255,255,0.09); border-radius: 10px;
+  padding: 6px; min-width: 120px;
+  box-shadow: 0 16px 40px rgba(0,0,0,0.5); z-index: 200;
+}
+.drive-item { padding: 8px 12px; border-radius: 6px; font-size: 13px; color: var(--text); cursor: pointer; transition: background 0.1s; }
+.drive-item:hover { background: rgba(255,255,255,0.07); }
+.drive-loading, .drive-empty { padding: 8px 12px; font-size: 12px; color: var(--text-tertiary); }
+
+/* ── IDE Modal ── */
+.ide-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.ide-row { display: flex; align-items: center; gap: 6px; }
+.ide-row input { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 6px 10px; color: var(--text); font-size: 12px; font-family: inherit; transition: border-color 0.15s; }
+.ide-row input:focus { outline: none; border-color: var(--accent); }
+.ide-row input::placeholder { color: var(--text-tertiary); }
+.ide-emoji { font-size: 16px; width: 22px; text-align: center; flex-shrink: 0; line-height: 22px; }
+.ide-name-input { width: 100px; flex-shrink: 0; }
+.ide-path-input { flex: 1; }
+.ide-browse-btn { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; color: var(--text-secondary); cursor: pointer; width: 30px; height: 30px; font-size: 13px; flex-shrink: 0; transition: all 0.15s; }
+.ide-browse-btn:hover { background: rgba(255,255,255,0.1); }
+.ide-remove-btn { background: rgba(255,95,95,0.1); border: none; border-radius: 6px; color: #ff5f5f; cursor: pointer; width: 30px; height: 30px; font-size: 16px; flex-shrink: 0; transition: all 0.15s; }
+.ide-remove-btn:hover { background: rgba(255,95,95,0.2); }
+.add-ide-row { padding: 8px 10px; border-radius: 8px; cursor: pointer; border: 1px dashed rgba(255,255,255,0.1); transition: all 0.15s; }
+.add-ide-row:hover { background: rgba(255,255,255,0.04); border-color: rgba(255,255,255,0.2); }
+.add-ide-label { font-size: 13px; color: var(--text-secondary); }
+
+/* ── Card IDE Button ── */
+.card-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.ide-btn { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; cursor: pointer; padding: 4px 6px; display: flex; align-items: center; justify-content: center; transition: all 0.15s; }
+.ide-btn:hover { background: rgba(240,165,0,0.15); border-color: rgba(240,165,0,0.3); }
+.ide-svg { width: 22px; height: 22px; object-fit: contain; flex-shrink: 0; }
+
 </style>

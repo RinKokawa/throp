@@ -54,10 +54,9 @@ function init() {
 
   scene = new THREE.Scene()
   scene.background = new THREE.Color(BG_COLOR)
-  scene.fog = new THREE.FogExp2(BG_COLOR, 0.018)
 
   camera = new THREE.PerspectiveCamera(50, wrap.clientWidth / wrap.clientHeight, 0.1, 500)
-  camera.position.set(0, 35, 40)
+  camera.position.set(0, 40, 50)
 
   controls = new OrbitControls(camera, canvas)
   controls.enableDamping = true
@@ -219,97 +218,173 @@ function buildVillage() {
   const projects = props.projects
   if (projects.length === 0) return
 
-  // Build tree from paths
-  const root = {}
-  for (const p of projects) {
-    const parts = p.path.split(/[/\\]/)
-    let node = root
-    for (let i = 0; i < parts.length - 1; i++) {
-      if (!node[parts[i]]) node[parts[i]] = {}
-      node = node[parts[i]]
-    }
-    if (!node._projects) node._projects = []
-    node._projects.push(p)
-  }
-
-  const placed = [] // [{x, z, proj}]
-
   // ── Central plaza ──
-  const plazaGeo = new THREE.CylinderGeometry(3, 3, 0.1, 16)
+  const plazaGeo = new THREE.CylinderGeometry(4, 4, 0.12, 16)
   const plazaMat = new THREE.MeshStandardMaterial({ color: 0x2a2a4a, roughness: 0.9 })
   const plaza = new THREE.Mesh(plazaGeo, plazaMat)
-  plaza.position.y = 0.05
+  plaza.position.y = 0.06
   plaza.receiveShadow = true
   scene.add(plaza)
 
-  // Central tree (bigger)
+  // Collect all positions we need to avoid (roads, plaza, etc.)
+  const occupied = [] // {x, z, r}
+
+  // Central plaza
+  occupied.push({ x: 0, z: 0, r: 5 })
+
+  // ── 1. Assign each project a target ring (by depth in path) ──
+  const depths = {}
+  let maxDepth = 0
+  for (const p of projects) {
+    const depth = p.path.split(/[/\\]/).length
+    if (!depths[depth]) depths[depth] = []
+    depths[depth].push(p)
+    if (depth > maxDepth) maxDepth = depth
+  }
+
+  // ── 2. Place projects in concentric rings ──
+  // Ring spacing: 12 units between ring centers
+  // Min angular spacing: 0.25 radians between house centers
+  const RING_SPACING = 14
+  const HOUSE_SPACING = 8
+  const MIN_ANGLE = 0.22 // radians minimum between houses
+  const placed = [] // {x, z, p}
+
+  // For each depth, place projects evenly around their ring
+  for (const depth of Object.keys(depths).map(Number).sort((a, b) => a - b)) {
+    const ringR = depth * RING_SPACING + 10
+    const projs = depths[depth]
+    const n = projs.length
+
+    if (n === 1) {
+      // Single project: place at a fixed angle
+      const angle = 0
+      const x = Math.sin(angle) * ringR
+      const z = Math.cos(angle) * ringR
+      placed.push({ x, z, p: projs[0] })
+    } else {
+      // Spread evenly around ring, with minimum spacing check
+      for (let i = 0; i < n; i++) {
+        const baseAngle = (i / n) * Math.PI * 2
+        // Add slight offset per depth so rings interleave nicely
+        const angle = baseAngle + (depth * 0.3)
+
+        // Check minimum angle distance from existing placements
+        let finalAngle = angle
+        for (const existing of placed) {
+          const existingAngle = Math.atan2(existing.x, existing.z)
+          let diff = Math.abs(finalAngle - existingAngle)
+          if (diff > Math.PI) diff = Math.PI * 2 - diff
+          const existingR = Math.hypot(existing.x, existing.z)
+          // If same ring and too close angle-wise
+          if (Math.abs(existingR - ringR) < HOUSE_SPACING && diff < MIN_ANGLE) {
+            finalAngle += Math.sign(baseAngle - existingAngle) * (MIN_ANGLE - diff + 0.05)
+          }
+        }
+
+        const x = Math.sin(finalAngle) * ringR
+        const z = Math.cos(finalAngle) * ringR
+        placed.push({ x, z, p: projs[i] })
+      }
+    }
+  }
+
+  // ── 3. Force-directed relaxation ──
+  for (let iter = 0; iter < 80; iter++) {
+    const REPEL = 3.0   // repulsion strength
+    const ATTRACT = 0.02 // attraction to ring
+    const DAMPING = 0.85
+    const MIN_DIST = 7.0 // minimum distance between houses
+
+    const forces = placed.map(() => ({ fx: 0, fy: 0 }))
+
+    // Repulsion between all houses
+    for (let i = 0; i < placed.length; i++) {
+      for (let j = i + 1; j < placed.length; j++) {
+        const pi = placed[i], pj = placed[j]
+        const dx = pi.x - pj.x
+        const dz = pi.z - pj.z
+        const dist = Math.hypot(dx, dz)
+        if (dist < MIN_DIST && dist > 0.01) {
+          const force = (MIN_DIST - dist) / dist * REPEL
+          const fx = dx * force
+          const fz = dz * force
+          forces[i].fx += fx; forces[i].fy += fz
+          forces[j].fx -= fx; forces[j].fy -= fz
+        }
+      }
+    }
+
+    // Attraction toward target ring (keep on their assigned ring)
+    for (let i = 0; i < placed.length; i++) {
+      const depth = placed[i].p.path.split(/[/\\]/).length
+      const targetRingR = depth * RING_SPACING + 10
+      const currentR = Math.hypot(placed[i].x, placed[i].z)
+      const diff = currentR - targetRingR
+      const angle = Math.atan2(placed[i].x, placed[i].z)
+      forces[i].fx -= Math.sin(angle) * diff * ATTRACT
+      forces[i].fy -= Math.cos(angle) * diff * ATTRACT
+    }
+
+    // Apply forces
+    for (let i = 0; i < placed.length; i++) {
+      placed[i].x += forces[i].fx * DAMPING
+      placed[i].z += forces[i].fy * DAMPING
+    }
+  }
+
+  // ── 4. Build scene objects ──
+  for (const { x, z, p } of placed) {
+    const house = createHouse(x, z, p.name, p.path, p.status?.isDirty)
+    house.userData.project = p
+    scene.add(house)
+    houses.push(house)
+  }
+
+  // ── 5. Roads connecting to plaza ──
+  for (const { x, z } of placed) {
+    scene.add(createRoad(0, 0, x, z))
+  }
+
+  // ── 6. Ambient decorations ──
   scene.add(createTree(0, 0, 1.8))
 
-  // Layout via recursive function
-  function layout(node, cx, cz, radius, depth) {
-    if (depth > 5) return
-    const keys = Object.keys(node).filter(k => k !== '_projects')
-    const projs = node._projects || []
-    let dirIdx = 0
-    const total = keys.length + projs.length
-    if (total === 0) return
-
-    // Place projects
-    for (const proj of projs) {
-      const angle = (dirIdx / Math.max(total, 1)) * Math.PI * 2
-      const dist = radius + 2 + Math.random() * 2
-      const x = cx + Math.sin(angle) * dist
-      const z = cz + Math.cos(angle) * dist
-
-      const house = createHouse(x, z, proj.name, proj.path, proj.status?.isDirty)
-      house.userData.project = proj
-      scene.add(house)
-      houses.push(house)
-      placed.push({ x, z, proj })
-
-      // Road from parent center
-      scene.add(createRoad(cx, cz, x, z))
-
-      // Trees
-      for (let t = 0; t < 2; t++) {
-        const tx = x + (Math.random() - 0.5) * 8
-        const tz = z + (Math.random() - 0.5) * 8
-        if (Math.hypot(tx - x, tz - z) > 3) scene.add(createTree(tx, tz, 0.4 + Math.random() * 0.8))
-      }
-
-      dirIdx++
-    }
-
-    // Place subdirectories
-    for (const key of keys) {
-      const angle = (dirIdx / Math.max(total, 1)) * Math.PI * 2
-      const dist = radius + 10 + Math.random() * 4
-      const nx = cx + Math.sin(angle) * dist
-      const nz = cz + Math.cos(angle) * dist
-
-      // Small sign post
-      const signGeo = new THREE.BoxGeometry(1.5, 0.5, 0.1)
-      const signMat = new THREE.MeshStandardMaterial({ color: 0x8B6914, roughness: 0.9 })
-      const sign = new THREE.Mesh(signGeo, signMat)
-      sign.position.set(nx, 1, nz)
-      sign.rotation.y = angle
-      sign.castShadow = true
-      scene.add(sign)
-
-      layout(node[key], nx, nz, 6, depth + 1)
-      dirIdx++
-    }
-  }
-
-  // Start layout from center (0,0) with root nodes
-  layout(root, 0, 0, 10, 0)
-
-  // Add ambient trees
-  for (let i = 0; i < 40; i++) {
+  // Add scattered trees in gaps
+  for (let i = 0; i < 50; i++) {
     const angle = Math.random() * Math.PI * 2
-    const dist = 15 + Math.random() * 50
-    scene.add(createTree(Math.sin(angle) * dist, Math.cos(angle) * dist, 0.3 + Math.random() * 1.2))
+    const dist = 6 + Math.random() * 70
+    let x = Math.sin(angle) * dist
+    let z = Math.cos(angle) * dist
+
+    // Push away if too close to a house or plaza
+    let pushed = true
+    let attempts = 0
+    while (pushed && attempts < 10) {
+      pushed = false
+      for (const { x: hx, z: hz } of placed) {
+        if (Math.hypot(x - hx, z - hz) < 5) {
+          x += (Math.random() - 0.5) * 5
+          z += (Math.random() - 0.5) * 5
+          pushed = true
+          attempts++
+          break
+        }
+      }
+      if (!pushed && Math.hypot(x, z) < 5) {
+        x += (Math.random() - 0.5) * 4
+        z += (Math.random() - 0.5) * 4
+        pushed = true
+        attempts++
+      }
+    }
+    scene.add(createTree(x, z, 0.3 + Math.random() * 1.2))
   }
+
+  // ── 7. Adjust camera based on village size ──
+  const maxR = Math.max(...placed.map(p => Math.hypot(p.x, p.z)), 20)
+  camera.position.set(0, maxR * 0.9 + 20, maxR + 30)
+  controls.target.set(0, 0, 0)
+  camera.updateProjectionMatrix()
 }
 
 // ── Animate loop ──

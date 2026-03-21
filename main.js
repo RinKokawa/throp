@@ -192,6 +192,52 @@ ipcMain.handle('scan-directory', async (_, dirPath) => {
   return repos;
 });
 
+ipcMain.handle('scan-drive', async (_, drivePath) => {
+  const repos = await scanForGitRepos(drivePath, 8);
+  return repos;
+});
+
+ipcMain.handle('get-drives', async () => {
+  if (process.platform !== 'win32') return [];
+  try {
+    const { stdout } = await execPromise('wmic logicaldisk get name', { timeout: 10000 });
+    const drives = [];
+    const lines = stdout.trim().split('\n').slice(1);
+    for (const line of lines) {
+      const match = line.trim().match(/^([A-Z]):$/i);
+      if (match) drives.push(match[1] + ':\\');
+    }
+    return drives;
+  } catch {
+    return [];
+  }
+});
+
+ipcMain.handle('get-ide-settings', () => {
+  const settings = readSettings();
+  return settings.ides || [];
+});
+
+ipcMain.handle('save-ide-settings', (_, ides) => {
+  const settings = readSettings();
+  settings.ides = ides;
+  saveSettings(settings);
+  return true;
+});
+
+ipcMain.handle('open-with-ide', (_, projectPath, idePath) => {
+  spawn(idePath, [projectPath], { detached: true, shell: true });
+});
+
+ipcMain.handle('select-exe', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    properties: ['openFile'],
+    filters: [{ name: 'Executables', extensions: ['exe', 'app', 'sh'] }],
+  });
+  if (result.canceled) return null;
+  return result.filePaths[0];
+});
+
 ipcMain.handle('get-project-status', async (_, projectPath) => {
   return await getGitStatus(projectPath);
 });
