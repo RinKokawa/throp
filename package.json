@@ -1,0 +1,16 @@
+{
+  "name": "thorp",
+  "version": "1.0.0",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron ."
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "Electron application",
+  "devDependencies": {
+    "electron": "^41.0.3"
+  }
+}
