@@ -1,57 +1,47 @@
 const i18n = {
   zh: {
     title: 'Thorp',
-    subtitle: '每个项目是一座小 thorp，聚成你的领地',
     addDirectory: '添加目录',
-    addProject: '添加项目',
+    addProject: '项目',
     refreshAll: '刷新全部',
-    noProjects: '暂无项目，点击「添加目录」开始扫描',
-    scanDirTip: '正在扫描目录...',
-    lastCommit: '最后提交',
-    dirty: '有未提交更改',
-    openInIDE: '用 IDE 打开',
-    openInExplorer: '在文件管理器显示',
-    openInTerminal: '在终端打开',
-    runCommand: '运行命令',
+    noProjects: '暂无项目',
+    noProjectsHint: '点击右上角「添加目录」开始扫描你的 Git 仓库',
+    scanning: '正在扫描目录...',
+    added: '已添加 {count} 个项目',
+    openIDE: '用编辑器打开',
+    openExplorer: '在文件夹显示',
+    openTerminal: '在终端打开',
     editCommands: '编辑命令',
     remove: '移除',
-    addCommand: '添加命令',
-    commandPlaceholder: '输入命令，如 npm run dev',
+    cmdName: '名称',
+    cmdValue: '命令',
+    addCmd: '添加',
     cancel: '取消',
     save: '保存',
-    commandName: '命令名称',
-    commandValue: '命令',
-    discovered: '发现 {count} 个项目',
-    added: '已添加 {count} 个项目',
-    settings: '设置',
-    language: '语言',
+    dirty: '未提交',
+    langLabel: '中',
   },
   en: {
     title: 'Thorp',
-    subtitle: 'Every project is a small thorp, together they form your domain',
     addDirectory: 'Add Directory',
-    addProject: 'Add Project',
+    addProject: 'Project',
     refreshAll: 'Refresh All',
-    noProjects: 'No projects yet. Click "Add Directory" to start scanning.',
-    scanDirTip: 'Scanning directory...',
-    lastCommit: 'Last commit',
-    dirty: 'Uncommitted changes',
-    openInIDE: 'Open in IDE',
-    openInExplorer: 'Show in Explorer',
-    openInTerminal: 'Open in Terminal',
-    runCommand: 'Run Command',
+    noProjects: 'No projects',
+    noProjectsHint: 'Click "Add Directory" to scan for Git repos',
+    scanning: 'Scanning directory...',
+    added: 'Added {count} projects',
+    openIDE: 'Open in Editor',
+    openExplorer: 'Show in Folder',
+    openTerminal: 'Open in Terminal',
     editCommands: 'Edit Commands',
     remove: 'Remove',
-    addCommand: 'Add Command',
-    commandPlaceholder: 'Enter command, e.g. npm run dev',
+    cmdName: 'Name',
+    cmdValue: 'Command',
+    addCmd: 'Add',
     cancel: 'Cancel',
     save: 'Save',
-    commandName: 'Command Name',
-    commandValue: 'Command',
-    discovered: 'Discovered {count} projects',
-    added: 'Added {count} projects',
-    settings: 'Settings',
-    language: 'Language',
+    dirty: 'Uncommitted',
+    langLabel: 'EN',
   },
 };
 
@@ -66,29 +56,19 @@ function t(key, params = {}) {
   return text;
 }
 
-function formatRelativeTime(dateStr) {
-  if (!dateStr) return '';
-  const date = new Date(dateStr);
-  const now = new Date();
-  const diff = now - date;
-  const seconds = Math.floor(diff / 1000);
-  const minutes = Math.floor(seconds / 60);
-  const hours = Math.floor(minutes / 60);
-  const days = Math.floor(hours / 24);
-
-  if (days > 30) return date.toLocaleDateString();
-  if (days > 0) return `${days}d ago`;
-  if (hours > 0) return `${hours}h ago`;
-  if (minutes > 0) return `${minutes}m ago`;
-  return 'just now';
-}
-
 function getProjectName(projectPath) {
   return projectPath.split(/[/\\]/).pop();
 }
 
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
 async function loadProjects() {
   projects = await window.electronAPI.getAllProjects();
+  await refreshAllStatus();
   renderProjects();
 }
 
@@ -96,36 +76,30 @@ async function saveProjects() {
   await window.electronAPI.saveProjects(projects);
 }
 
-async function refreshProjectStatus(project) {
-  const status = await window.electronAPI.getProjectStatus(project.path);
-  project.status = status;
-  return project;
+async function refreshAllStatus() {
+  projects = await window.electronAPI.refreshAllStatus(projects);
+  await saveProjects();
 }
 
 async function refreshAllProjects() {
-  document.getElementById('refreshBtn').disabled = true;
-  document.getElementById('refreshBtn').textContent = '...';
-
-  projects = await window.electronAPI.refreshAllStatus(projects);
+  const btn = document.getElementById('refreshBtn');
+  btn.disabled = true;
+  showToast(t('scanning'));
+  await refreshAllStatus();
   renderProjects();
-  await saveProjects();
-
-  document.getElementById('refreshBtn').disabled = false;
-  document.getElementById('refreshBtn').textContent = t('refreshAll');
+  btn.disabled = false;
 }
 
 async function addDirectory() {
   const dirPath = await window.electronAPI.selectDirectory();
   if (!dirPath) return;
 
-  showToast(t('scanDirTip'));
-
+  showToast(t('scanning'));
   const discoveredRepos = await window.electronAPI.scanDirectory(dirPath);
   let addedCount = 0;
 
   for (const repoPath of discoveredRepos) {
-    const exists = projects.some((p) => p.path === repoPath);
-    if (!exists) {
+    if (!projects.some((p) => p.path === repoPath)) {
       const status = await window.electronAPI.getProjectStatus(repoPath);
       projects.push({
         id: Date.now() + Math.random(),
@@ -141,15 +115,13 @@ async function addDirectory() {
 
   renderProjects();
   await saveProjects();
-  showToast(t('added', { count: addedCount }));
+  if (addedCount > 0) showToast(t('added', { count: addedCount }));
 }
 
 async function addSingleProject() {
   const dirPath = await window.electronAPI.selectDirectory();
   if (!dirPath) return;
-
-  const exists = projects.some((p) => p.path === dirPath);
-  if (exists) return;
+  if (projects.some((p) => p.path === dirPath)) return;
 
   const status = await window.electronAPI.getProjectStatus(dirPath);
   projects.push({
@@ -167,61 +139,42 @@ async function addSingleProject() {
 
 function showContextMenu(project, x, y) {
   closeContextMenu();
-
   const menu = document.createElement('div');
   menu.className = 'context-menu';
   menu.style.left = `${x}px`;
   menu.style.top = `${y}px`;
   menu.innerHTML = `
-    <div class="context-item" data-action="open-ide">${t('openInIDE')}</div>
-    <div class="context-item" data-action="open-explorer">${t('openInExplorer')}</div>
-    <div class="context-item" data-action="open-terminal">${t('openInTerminal')}</div>
-    <div class="context-divider"></div>
-    <div class="context-item" data-action="edit-commands">${t('editCommands')}</div>
-    <div class="context-divider"></div>
-    <div class="context-item danger" data-action="remove">${t('remove')}</div>
+    <div class="ctx-item" data-action="open-ide"><span class="ctx-icon">&#8599;</span>${t('openIDE')}</div>
+    <div class="ctx-item" data-action="open-explorer"><span class="ctx-icon">&#128193;</span>${t('openExplorer')}</div>
+    <div class="ctx-item" data-action="open-terminal"><span class="ctx-icon">&#9654;</span>${t('openTerminal')}</div>
+    <div class="ctx-divider"></div>
+    <div class="ctx-item" data-action="edit-commands"><span class="ctx-icon">&#9881;</span>${t('editCommands')}</div>
+    <div class="ctx-divider"></div>
+    <div class="ctx-item danger" data-action="remove"><span class="ctx-icon">&#10005;</span>${t('remove')}</div>
   `;
 
-  menu.querySelectorAll('.context-item').forEach((item) => {
+  menu.querySelectorAll('.ctx-item').forEach((item) => {
     item.addEventListener('click', () => {
       const action = item.dataset.action;
       closeContextMenu();
-
       switch (action) {
-        case 'open-ide':
-          window.electronAPI.openProject(project.path);
-          break;
-        case 'open-explorer':
-          window.electronAPI.openInExplorer(project.path);
-          break;
-        case 'open-terminal':
-          window.electronAPI.openInTerminal(project.path);
-          break;
-        case 'edit-commands':
-          showCommandEditor(project);
-          break;
-        case 'remove':
-          removeProject(project.id);
-          break;
+        case 'open-ide': window.electronAPI.openProject(project.path); break;
+        case 'open-explorer': window.electronAPI.openInExplorer(project.path); break;
+        case 'open-terminal': window.electronAPI.openInTerminal(project.path); break;
+        case 'edit-commands': showCommandEditor(project); break;
+        case 'remove': removeProject(project.id); break;
       }
     });
   });
 
   document.body.appendChild(menu);
-
-  // Adjust position if menu goes off screen
   const rect = menu.getBoundingClientRect();
-  if (rect.right > window.innerWidth) {
-    menu.style.left = `${window.innerWidth - rect.width - 10}px`;
-  }
-  if (rect.bottom > window.innerHeight) {
-    menu.style.top = `${window.innerHeight - rect.height - 10}px`;
-  }
+  if (rect.right > window.innerWidth) menu.style.left = `${window.innerWidth - rect.width - 8}px`;
+  if (rect.bottom > window.innerHeight) menu.style.top = `${window.innerHeight - rect.height - 8}px`;
 }
 
 function closeContextMenu() {
-  const existing = document.querySelector('.context-menu');
-  if (existing) existing.remove();
+  document.querySelector('.context-menu')?.remove();
 }
 
 function removeProject(id) {
@@ -230,85 +183,70 @@ function removeProject(id) {
   saveProjects();
 }
 
+let currentEditorProject = null;
+let _handleDelete = null;
+let _handleAdd = null;
+let _handleSave = null;
+
 function showCommandEditor(project) {
+  currentEditorProject = project;
   const modal = document.getElementById('commandModal');
   const list = document.getElementById('commandList');
-  const addBtn = document.getElementById('addCommandBtn');
-  const cancelBtn = document.getElementById('cancelCommandBtn');
-  const saveBtn = document.getElementById('saveCommandBtn');
 
   list.innerHTML = '';
-  (project.commands || []).forEach((cmd, index) => {
-    const item = document.createElement('div');
-    item.className = 'command-item';
-    item.innerHTML = `
-      <input type="text" class="cmd-name" value="${escapeHtml(cmd.name)}" placeholder="${t('commandName')}">
-      <input type="text" class="cmd-value" value="${escapeHtml(cmd.value)}" placeholder="${t('commandValue')}">
-      <button class="cmd-delete" data-index="${index}">×</button>
-    `;
-    list.appendChild(item);
+  (project.commands || []).forEach((cmd) => {
+    appendCmdRow(list, cmd.name, cmd.value);
   });
 
-  const handleDelete = (e) => {
-    if (e.target.classList.contains('cmd-delete')) {
-      const idx = parseInt(e.target.dataset.index);
-      list.children[idx]?.remove();
+  if (_handleDelete) {
+    list.removeEventListener('click', _handleDelete);
+    document.getElementById('addCommandBtn').removeEventListener('click', _handleAdd);
+    document.getElementById('cancelCommandBtn').removeEventListener('click', _handleSave);
+    document.getElementById('saveCommandBtn').removeEventListener('click', _handleSave);
+  }
+
+  _handleDelete = (e) => {
+    if (e.target.classList.contains('cmd-remove')) {
+      e.target.closest('.cmd-row').remove();
     }
   };
 
-  const handleSave = () => {
-    const newCommands = [];
-    list.querySelectorAll('.command-item').forEach((item) => {
-      const name = item.querySelector('.cmd-name').value.trim();
-      const value = item.querySelector('.cmd-value').value.trim();
-      if (name && value) {
-        newCommands.push({ name, value });
-      }
+  _handleAdd = () => appendCmdRow(list, '', '');
+
+  _handleSave = () => {
+    const newCmds = [];
+    list.querySelectorAll('.cmd-row').forEach((row) => {
+      const name = row.querySelector('.cmd-name').value.trim();
+      const value = row.querySelector('.cmd-value').value.trim();
+      if (name && value) newCmds.push({ name, value });
     });
-    project.commands = newCommands;
+    currentEditorProject.commands = newCmds;
     saveProjects();
     renderProjects();
-    cleanup();
     closeModal();
   };
 
-  const handleAdd = () => {
-    const item = document.createElement('div');
-    item.className = 'command-item';
-    item.innerHTML = `
-      <input type="text" class="cmd-name" placeholder="${t('commandName')}">
-      <input type="text" class="cmd-value" placeholder="${t('commandValue')}">
-      <button class="cmd-delete" data-index="${list.children.length}">×</button>
-    `;
-    list.appendChild(item);
-  };
-
-  function cleanup() {
-    list.removeEventListener('click', handleDelete);
-    addBtn.removeEventListener('click', handleAdd);
-    cancelBtn.removeEventListener('click', handleSave);
-    saveBtn.removeEventListener('click', handleSave);
-  }
-
-  list.addEventListener('click', handleDelete);
-  addBtn.addEventListener('click', handleAdd);
-  cancelBtn.addEventListener('click', handleSave);
-  saveBtn.addEventListener('click', handleSave);
+  list.addEventListener('click', _handleDelete);
+  document.getElementById('addCommandBtn').addEventListener('click', _handleAdd);
+  document.getElementById('cancelCommandBtn').addEventListener('click', closeModal);
+  document.getElementById('saveCommandBtn').addEventListener('click', _handleSave);
 
   modal.classList.add('active');
-  modal.dataset.projectId = project.id;
+}
+
+function appendCmdRow(container, name, value) {
+  const row = document.createElement('div');
+  row.className = 'cmd-row';
+  row.innerHTML = `
+    <input type="text" class="cmd-name" value="${escapeHtml(name)}" placeholder="${t('cmdName')}">
+    <input type="text" class="cmd-value" value="${escapeHtml(value)}" placeholder="${t('cmdValue')}">
+    <button class="cmd-remove">×</button>
+  `;
+  container.appendChild(row);
 }
 
 function closeModal() {
-  const modal = document.getElementById('commandModal');
-  modal.classList.remove('active');
-  delete modal.dataset.projectId;
-}
-
-function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text;
-  return div.innerHTML;
+  document.getElementById('commandModal').classList.remove('active');
 }
 
 function renderProjects() {
@@ -317,135 +255,110 @@ function renderProjects() {
   if (projects.length === 0) {
     container.innerHTML = `
       <div class="empty-state">
-        <div class="empty-icon">📁</div>
+        <div class="empty-icon">📂</div>
         <p>${t('noProjects')}</p>
+        <p class="empty-hint">${t('noProjectsHint')}</p>
       </div>
     `;
     return;
   }
 
-  container.innerHTML = projects
-    .map((project) => {
-      const status = project.status || {};
-      const isDirty = status.isDirty;
-      const branch = status.branch || '-';
-      const commitHash = status.commitHash || '-';
-      const commitMessage = status.commitMessage || '-';
+  container.innerHTML = projects.map((p) => {
+    const s = p.status || {};
+    const isDirty = s.isDirty;
+    const branch = s.branch || '—';
+    const hash = s.commitHash || '—';
+    const msg = s.commitMessage || '';
+    const shortMsg = msg.length > 30 ? msg.substring(0, 30) + '…' : msg;
 
-      const commandsHtml =
-        project.commands && project.commands.length > 0
-          ? `<div class="card-commands">
-        ${project.commands
-          .slice(0, 2)
-          .map(
-            (cmd) => `<button class="cmd-btn" data-path="${escapeHtml(project.path)}" data-cmd="${escapeHtml(cmd.value)}">${escapeHtml(cmd.name)}</button>`
-          )
-          .join('')}
-        ${project.commands.length > 2 ? `<span class="cmd-more">+${project.commands.length - 2}</span>` : ''}
-      </div>`
-          : '';
+    const cmds = (p.commands || []).slice(0, 3).map((c) =>
+      `<button class="cmd-chip" data-path="${escapeHtml(p.path)}" data-cmd="${escapeHtml(c.value)}">${escapeHtml(c.name)}</button>`
+    ).join('');
+    const moreCount = Math.max(0, (p.commands || []).length - 3);
 
-      return `
-      <div class="project-card ${isDirty ? 'dirty' : ''}" data-id="${project.id}">
-        <div class="card-header">
-          <h3 class="card-title">${escapeHtml(project.name)}</h3>
-          ${isDirty ? `<span class="dirty-badge">${t('dirty')}</span>` : ''}
-        </div>
-        <div class="card-path" title="${escapeHtml(project.path)}">${escapeHtml(project.path)}</div>
-        <div class="card-git">
-          <span class="branch">🌿 ${escapeHtml(branch)}</span>
-          <span class="commit" title="${escapeHtml(commitMessage)}">${commitHash}</span>
-        </div>
-        ${commandsHtml}
+    return `
+    <div class="project-card ${isDirty ? 'dirty' : ''}" data-id="${p.id}" tabindex="0">
+      <div class="card-header">
+        <div class="card-name">${escapeHtml(p.name)}</div>
+        <div class="card-status-dot"></div>
       </div>
-    `;
-    })
-    .join('');
+      <div class="card-path" title="${escapeHtml(p.path)}">${escapeHtml(p.path)}</div>
+      <div class="card-git">
+        <span class="card-branch">${escapeHtml(branch)}</span>
+        <span class="card-commit">${hash}</span>
+        ${shortMsg ? `<span class="card-msg">${escapeHtml(shortMsg)}</span>` : ''}
+      </div>
+      ${cmds ? `<div class="card-commands">${cmds}${moreCount > 0 ? `<span class="cmd-chip" style="opacity:0.4;cursor:default">+${moreCount}</span>` : ''}</div>` : ''}
+    </div>`;
+  }).join('');
 
-  // Add event listeners
   container.querySelectorAll('.project-card').forEach((card) => {
     const id = parseFloat(card.dataset.id);
     const project = projects.find((p) => p.id === id);
 
-    // Right-click context menu
     card.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       showContextMenu(project, e.clientX, e.clientY);
     });
 
-    // Left-click open in IDE
     card.addEventListener('click', (e) => {
-      if (e.target.classList.contains('cmd-btn')) return;
+      if (e.target.classList.contains('cmd-chip')) {
+        e.stopPropagation();
+        window.electronAPI.runCustomCommand(e.target.dataset.path, e.target.dataset.cmd);
+        return;
+      }
       window.electronAPI.openProject(project.path);
     });
 
-    // Command buttons
-    card.querySelectorAll('.cmd-btn').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const cmd = btn.dataset.cmd;
-        const projectPath = btn.dataset.path;
-        window.electronAPI.runCustomCommand(projectPath, cmd);
-      });
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') window.electronAPI.openProject(project.path);
+      if (e.key === 'Delete') removeProject(project.id);
     });
   });
 }
 
-let toastTimeout = null;
-function showToast(message) {
+let _toastTimer = null;
+function showToast(msg) {
   const toast = document.getElementById('toast');
-  toast.textContent = message;
+  toast.textContent = msg;
   toast.classList.add('active');
-
-  if (toastTimeout) clearTimeout(toastTimeout);
-  toastTimeout = setTimeout(() => {
-    toast.classList.remove('active');
-  }, 2000);
+  if (_toastTimer) clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(() => toast.classList.remove('active'), 2200);
 }
 
-function switchLanguage(lang) {
-  currentLang = lang;
-  document.documentElement.lang = lang;
-  window.electronAPI.saveSettings({ lang });
-  updateUIText();
+function switchLang() {
+  currentLang = currentLang === 'zh' ? 'en' : 'zh';
+  window.electronAPI.saveSettings({ lang: currentLang });
+  updateUI();
   renderProjects();
 }
 
-function updateUIText() {
-  document.getElementById('addDirBtn').textContent = t('addDirectory');
-  document.getElementById('addProjectBtn').textContent = t('addProject');
-  document.getElementById('refreshBtn').textContent = t('refreshAll');
-  document.getElementById('langToggle').textContent = currentLang === 'zh' ? 'EN' : '中文';
-  document.getElementById('title').textContent = t('title');
-  document.getElementById('subtitle').textContent = t('subtitle');
+function updateUI() {
+  document.getElementById('addDirBtn').innerHTML = `
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+    ${t('addDirectory')}`;
+  document.getElementById('addProjectBtn').textContent = '+ ' + t('addProject');
+  document.getElementById('langToggle').textContent = t('langLabel');
+  document.getElementById('langToggle').title = currentLang === 'zh' ? 'Switch to English' : '切换到中文';
 }
 
 async function init() {
   const settings = await window.electronAPI.getSettings();
   currentLang = settings.lang || 'zh';
-  updateUIText();
+  updateUI();
   await loadProjects();
 
-  // Close context menu on click elsewhere
   document.addEventListener('click', closeContextMenu);
-
-  // Close modal on backdrop click
   document.getElementById('commandModal').addEventListener('click', (e) => {
     if (e.target.id === 'commandModal') closeModal();
   });
-
-  // Escape to close modal
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      closeContextMenu();
-      closeModal();
-    }
+    if (e.key === 'Escape') { closeContextMenu(); closeModal(); }
   });
-
-  // Language toggle
-  document.getElementById('langToggle').addEventListener('click', () => {
-    switchLanguage(currentLang === 'zh' ? 'en' : 'zh');
-  });
+  document.getElementById('addDirBtn').addEventListener('click', addDirectory);
+  document.getElementById('addProjectBtn').addEventListener('click', addSingleProject);
+  document.getElementById('refreshBtn').addEventListener('click', refreshAllProjects);
+  document.getElementById('langToggle').addEventListener('click', switchLang);
 }
 
 document.addEventListener('DOMContentLoaded', init);
