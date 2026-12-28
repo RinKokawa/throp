@@ -129,7 +129,8 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
-    icon: path.join(__dirname, 'thorp.ico'),
+    frame: false,
+    icon: path.join(__dirname, 'thorp_icon_transparent.png'),
     webPreferences: {
       preload: path.join(__dirname, 'src', 'preload.js'),
       contextIsolation: true,
@@ -165,6 +166,18 @@ app.on('window-all-closed', () => {
 });
 
 // IPC Handlers
+
+// Window Controls
+ipcMain.on('window-minimize', () => mainWindow.minimize());
+ipcMain.on('window-maximize', () => {
+  if (mainWindow.isMaximized()) {
+    mainWindow.unmaximize();
+  } else {
+    mainWindow.maximize();
+  }
+});
+ipcMain.on('window-close', () => mainWindow.close());
+ipcMain.handle('window-is-maximized', () => mainWindow.isMaximized());
 
 ipcMain.handle('get-app-version', () => {
   return app.getVersion();

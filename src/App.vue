@@ -3,7 +3,7 @@
     <!-- Sidebar -->
     <nav class="sidebar">
       <div class="sidebar-brand">
-        <img src="/thorp_icon.png" style="width:30px;height:30px;border-radius:8px;flex-shrink:0" alt="">
+        <img src="/thorp_icon_transparent.png" style="width:30px;height:30px;border-radius:8px;flex-shrink:0" alt="">
         <span class="sidebar-title">Thorp</span>
       </div>
 
@@ -14,15 +14,10 @@
         <span class="nav-label">{{ t('village') }}</span>
       </div>
 
-      <div class="nav-item" :class="{ active: view === 'all' }" @click="view = 'all'">
-        <span class="nav-icon">&#127968;</span>
-        <span class="nav-label">{{ t('allProjects') }}</span>
-        <span class="nav-badge accent">{{ projects.length }}</span>
-      </div>
-
       <div class="nav-item" :class="{ active: view === 'road' }" @click="view = 'road'">
         <span class="nav-icon">&#128692;</span>
         <span class="nav-label">{{ t('road') }}</span>
+        <span class="nav-badge accent">{{ projects.length }}</span>
       </div>
 
       <div class="nav-item" :class="{ active: view === 'dirty' }" @click="view = 'dirty'">
@@ -58,8 +53,20 @@
     <!-- Main -->
     <div class="main-wrapper">
       <header class="topbar">
-        <span class="topbar-title">{{ viewTitle }}</span>
+        <div class="topbar-drag">
+          <span class="topbar-title">{{ viewTitle }}</span>
+        </div>
         <div class="topbar-right">
+          <template v-if="view === 'road'">
+            <div class="view-mode-group">
+              <button class="view-mode-btn" :class="{ active: roadViewMode === 'tree' }" @click="roadViewMode = 'tree'" title="Tree">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+              </button>
+              <button class="view-mode-btn" :class="{ active: roadViewMode === 'list' }" @click="roadViewMode = 'list'" title="List">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+              </button>
+            </div>
+          </template>
           <div class="search-wrap">
             <span class="search-icon">&#128269;</span>
             <input type="text" v-model="search" :placeholder="t('search')" class="search-input">
@@ -86,6 +93,18 @@
               </div>
             </div>
           </div>
+          <div class="win-controls">
+            <button class="win-btn win-minimize" @click="winMinimize" title="Minimize">
+              <svg width="10" height="10" viewBox="0 0 10 10"><line x1="1" y1="5" x2="9" y2="5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+            </button>
+            <button class="win-btn win-maximize" @click="winMaximize" :title="isMaximized ? 'Restore' : 'Maximize'">
+              <svg v-if="!isMaximized" width="10" height="10" viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1.2" rx="1"/></svg>
+              <svg v-else width="10" height="10" viewBox="0 0 10 10"><rect x="2.5" y="0.5" width="6" height="6" fill="none" stroke="currentColor" stroke-width="1.1" rx="0.5"/><path d="M0.5 3.5v6h6" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
+            </button>
+            <button class="win-btn win-close" @click="winClose" title="Close">
+              <svg width="10" height="10" viewBox="0 0 10 10"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -103,7 +122,7 @@
         </div>
 
         <!-- 小村庄: 树状图 -->
-        <div class="tree-view" v-if="view === 'all'">
+        <div class="tree-view" v-if="view === 'road' && roadViewMode === 'tree'">
           <div v-if="treeNodes.length === 0" class="empty-state">
             <div class="empty-icon">&#127969;</div>
             <p>{{ t('noProjects') }}</p>
@@ -121,57 +140,43 @@
           />
         </div>
 
-        <!-- 道路: 分组卡片 -->
-        <div class="road-grid" v-else-if="view === 'road'">
-          <div v-if="roadGroups.length === 0" class="empty-state">
+        <!-- 道路: 列表 -->
+        <div class="list-view" v-if="view === 'road' && roadViewMode === 'list'">
+          <div v-if="projects.length === 0" class="empty-state">
             <div class="empty-icon">&#128692;</div>
             <p>{{ t('noProjects') }}</p>
             <p class="empty-hint">{{ t('noProjectsHint') }}</p>
           </div>
-          <div class="road-group" v-for="group in roadGroups" :key="group.path">
-            <div class="road-group-header">
-              <span class="road-group-path">{{ group.path }}</span>
-              <span class="road-group-count">{{ group.children.length }} {{ t('projects') }}</span>
+          <div v-else>
+            <div class="list-header">
+              <span class="col-name">{{ t('project') }}</span>
+              <span class="col-branch">{{ t('branch') }}</span>
+              <span class="col-commit">{{ t('commit') }}</span>
+              <span class="col-msg">{{ t('message') }}</span>
             </div>
-            <div class="projects-grid">
-              <div
-                v-for="p in group.children"
-                :key="p.id"
-                class="project-card"
-                :class="{ dirty: p.status?.isDirty }"
-                tabindex="0"
-                @click="openProject(p)"
-                @contextmenu.prevent="showCtx(p, $event)"
-                @keydown.enter="openProject(p)"
-              >
-                <div class="card-header">
-                  <div class="card-name">{{ p.name }}</div>
-                  <div class="card-actions">
-                    <button
-                      v-if="detectIde(p) && getIdePath(detectIde(p))"
-                      class="ide-btn"
-                      :title="detectIde(p)"
-                      @click.stop="openWithIde(p, detectIde(p))"
-                    ><img :src="getIdeSvg(detectIde(p))" class="ide-svg"></button>
-                    <div class="card-dot" v-if="p.status?.isDirty"></div>
-                  </div>
-                </div>
-                <div class="card-git">
-                  <span class="card-branch">{{ p.status?.branch || '—' }}</span>
-                  <span class="card-commit">{{ p.status?.commitHash || '—' }}</span>
-                  <span class="card-msg" v-if="p.status?.commitMessage">
-                    {{ p.status.commitMessage.length > 28 ? p.status.commitMessage.slice(0, 28) + '…' : p.status.commitMessage }}
-                  </span>
-                </div>
-                <div class="card-commands" v-if="p.commands?.length > 0">
-                  <button
-                    v-for="(c, i) in p.commands.slice(0, 3)"
-                    :key="i"
-                    class="cmd-chip"
-                    @click.stop="runCmd(p.path, c.value)"
-                  >{{ c.name }}</button>
-                </div>
-              </div>
+            <div
+              v-for="p in filteredRoadProjects"
+              :key="p.id"
+              class="list-row"
+              :class="{ dirty: p.status?.isDirty }"
+              tabindex="0"
+              @click="openProject(p)"
+              @contextmenu.prevent="showCtx(p, $event)"
+              @keydown.enter="openProject(p)"
+            >
+              <span class="col-name">
+                <span class="row-dot" v-if="p.status?.isDirty"></span>
+                {{ p.name }}
+                <span class="row-priority" v-if="p.priority > 0">
+                  <span v-for="i in p.priority" :key="i" class="priority-dot-sm">&#9733;</span>
+                </span>
+                <span class="row-path">{{ p.path }}</span>
+              </span>
+              <span class="col-branch">
+                <span class="branch-chip">{{ p.status?.branch || '—' }}</span>
+              </span>
+              <span class="col-commit">{{ p.status?.commitHash || '—' }}</span>
+              <span class="col-msg">{{ p.status?.commitMessage || '—' }}</span>
             </div>
           </div>
         </div>
@@ -194,6 +199,9 @@
           >
             <div class="card-header">
               <div class="card-name">{{ p.name }}</div>
+              <div class="card-priority" v-if="p.priority > 0">
+                <span v-for="i in p.priority" :key="i" class="priority-dot">&#9733;</span>
+              </div>
               <div class="card-dot"></div>
             </div>
             <div class="card-path" :title="p.path">{{ p.path }}</div>
@@ -214,6 +222,8 @@
       class="context-menu"
       :style="{ left: ctxMenu.x + 'px', top: ctxMenu.y + 'px' }"
     >
+      <div class="ctx-item" @click="ctxAction('priority')"><span class="ctx-icon">&#9733;</span>{{ t('setPriority') }}</div>
+      <div class="ctx-divider"></div>
       <div class="ctx-item" @click="ctxAction('ide')"><span class="ctx-icon">&#8599;</span>{{ t('openIDE') }}</div>
       <div class="ctx-item" @click="ctxAction('explorer')"><span class="ctx-icon">&#128193;</span>{{ t('openExplorer') }}</div>
       <div class="ctx-item" @click="ctxAction('terminal')"><span class="ctx-icon">&#9654;</span>{{ t('openTerminal') }}</div>
@@ -274,6 +284,31 @@
       </div>
     </div>
 
+    <!-- Priority Modal -->
+    <div class="modal-backdrop" :class="{ active: priorityModal.show }" @click.self="priorityModal.show = false">
+      <div class="modal">
+        <h3 class="modal-title">{{ t('priorityTitle') }}</h3>
+        <p class="modal-sub">{{ t('priorityTip') }}</p>
+        <div class="priority-stars">
+          <span
+            v-for="star in 5"
+            :key="star"
+            class="priority-star"
+            :class="{ active: star <= priorityModal.value }"
+            @click="priorityModal.value = star"
+          >&#9733;</span>
+        </div>
+        <div class="priority-value">{{ priorityModal.value }} / 5</div>
+        <div class="modal-footer">
+          <div></div>
+          <div class="modal-footer-right">
+            <button class="btn btn-ghost btn-sm" @click="priorityModal.show = false">{{ t('cancel') }}</button>
+            <button class="btn btn-primary btn-sm" @click="savePriority">{{ t('save') }}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Toast -->
     <div class="toast" :class="{ active: toast.show }">{{ toast.msg }}</div>
   </div>
@@ -287,11 +322,12 @@ import ThreeVillage from './components/ThreeVillage.vue'
 const i18n = {
   zh: {
     nav: '导航', allProjects: '小村庄', road: '道路', pending: '待处理', stats: '统计', village: '远景',
-    projects: '个项目', search: '搜索项目...', addDir: '添加目录', scanDrive: '扫描磁盘', loading: '加载中...', noDrives: '未找到磁盘',
-    openIDE: '用编辑器打开', openExplorer: '在文件夹显示', openTerminal: '在终端打开',
+    projects: '个项目', project: '项目', branch: '分支', commit: '提交', message: '备注', search: '搜索项目...', addDir: '添加目录', scanDrive: '扫描磁盘', loading: '加载中...', noDrives: '未找到磁盘',
+    openIDE: '用编辑器打开', openExplorer: '在文件夹显示', openTerminal: '在终端打开', setPriority: '设置重要程度',
     editCommands: '编辑命令', remove: '移除', customCmds: '自定义命令',
     ideSettings: 'IDE 设置', manageIde: '管理 IDE', ideTip: '添加 IDE 路径，支持自动识别项目类型并打开',
     ideName: 'IDE 名称', idePath: '可执行文件路径', addIde: '添加 IDE', close: '关闭',
+    priorityTitle: '重要程度', priorityTip: '设置项目的重要程度 (0 = 无, 5 = 最高)',
     cmdTip: '点击卡片即可快速运行', cmdName: '名称', cmdValue: '命令',
     add: '添加', cancel: '取消', save: '保存', scanning: '正在扫描目录...',
     added: '已添加 {n} 个项目',
@@ -300,11 +336,12 @@ const i18n = {
   },
   en: {
     nav: 'NAV', allProjects: 'Thorp', road: 'Road', pending: 'Pending', stats: 'STATS', village: 'Overview',
-    projects: 'projects', search: 'Search projects...', addDir: 'Add Directory', scanDrive: 'Scan Drive', loading: 'Loading...', noDrives: 'No drives found',
-    openIDE: 'Open in Editor', openExplorer: 'Show in Folder', openTerminal: 'Open in Terminal',
+    projects: 'projects', project: 'Project', branch: 'Branch', commit: 'Commit', message: 'Message', search: 'Search projects...', addDir: 'Add Directory', scanDrive: 'Scan Drive', loading: 'Loading...', noDrives: 'No drives found',
+    openIDE: 'Open in Editor', openExplorer: 'Show in Folder', openTerminal: 'Open in Terminal', setPriority: 'Set Priority',
     editCommands: 'Edit Commands', remove: 'Remove', customCmds: 'Custom Commands',
     ideSettings: 'IDE SETTINGS', manageIde: 'Manage IDE', ideTip: 'Add IDE paths for auto-detection',
     ideName: 'IDE Name', idePath: 'Executable path', addIde: 'Add IDE', close: 'Close',
+    priorityTitle: 'Priority', priorityTip: 'Set project priority (0 = none, 5 = highest)',
     cmdTip: 'Click to run quickly', cmdName: 'Name', cmdValue: 'Command',
     add: 'Add', cancel: 'Cancel', save: 'Save', scanning: 'Scanning directory...',
     added: 'Added {n} projects',
@@ -323,6 +360,7 @@ const refreshing = ref(false)
 const ctxProject = ref(null)
 const ctxMenu = ref({ show: false, x: 0, y: 0 })
 const modal = ref({ show: false, project: null, commands: [] })
+const priorityModal = ref({ show: false, project: null, value: 0 })
 const toast = ref({ show: false, msg: '' })
 const drives = ref([])
 const drivesLoaded = ref(false)
@@ -331,6 +369,19 @@ const scanningDrive = ref(false)
 const driveWrap = ref(null)
 const ides = ref([])
 const showIdeModal = ref(false)
+const isMaximized = ref(false)
+const roadViewMode = ref('tree') // 'tree' | 'list'
+
+// ── Window Controls ──
+async function winMinimize() { window.electronAPI.windowMinimize() }
+async function winMaximize() {
+  window.electronAPI.windowMaximize()
+  isMaximized.value = await window.electronAPI.windowIsMaximized()
+}
+async function winClose() { window.electronAPI.windowClose() }
+async function loadMaximizedState() {
+  isMaximized.value = await window.electronAPI.windowIsMaximized()
+}
 
 // ── Computed ──
 const dirtyCount = computed(() => projects.value.filter(p => p.status?.isDirty).length)
@@ -345,8 +396,8 @@ const filteredProjects = computed(() => {
 })
 
 const viewTitle = computed(() => {
-  const map = { all: t('allProjects'), road: t('road'), dirty: t('pending'), village: t('village') }
-  return map[view.value] || t('allProjects')
+  const map = { road: t('road'), dirty: t('pending'), village: t('village') }
+  return map[view.value] || t('road')
 })
 
 const filteredVillageProjects = computed(() => {
@@ -359,8 +410,18 @@ const filteredVillageProjects = computed(() => {
 })
 
 // ── 道路: 按父目录分组 ──
-const roadGroups = computed(() => {
+const filteredRoadProjects = computed(() => {
   let list = projects.value
+  if (search.value) {
+    const q = search.value.toLowerCase()
+    list = list.filter(p => p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q))
+  }
+  // 按优先级排序（从高到低）
+  return [...list].sort((a, b) => (b.priority || 0) - (a.priority || 0))
+})
+
+const roadGroups = computed(() => {
+  let list = filteredRoadProjects.value
   if (search.value) {
     const q = search.value.toLowerCase()
     list = list.filter(p => p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q))
@@ -507,7 +568,7 @@ async function addDirectory() {
     if (!projects.value.some(p => p.path === rp)) {
       const st = await window.electronAPI.getProjectStatus(rp)
       const name = rp.split(/[/\\]/).pop()
-      projects.value.push({ id: Date.now() + Math.random(), path: rp, name, commands: [], addedAt: new Date().toISOString(), status: st })
+      projects.value.push({ id: Date.now() + Math.random(), path: rp, name, commands: [], addedAt: new Date().toISOString(), priority: 0, status: st })
       n++
     }
   }
@@ -534,7 +595,7 @@ async function scanDrive(drivePath) {
     if (!projects.value.some(p => p.path === rp)) {
       const st = await window.electronAPI.getProjectStatus(rp)
       const name = rp.split(/[/\\]/).pop()
-      projects.value.push({ id: Date.now() + Math.random(), path: rp, name, commands: [], addedAt: new Date().toISOString(), status: st })
+      projects.value.push({ id: Date.now() + Math.random(), path: rp, name, commands: [], addedAt: new Date().toISOString(), priority: 0, status: st })
       n++
     }
   }
@@ -574,6 +635,7 @@ function ctxAction(type) {
     case 'explorer': window.electronAPI.openInExplorer(p.path); break
     case 'terminal': window.electronAPI.openInTerminal(p.path); break
     case 'cmds': showModal(p); break
+    case 'priority': showPriorityModal(p); break
     case 'remove': removeProject(p.id); break
   }
 }
@@ -593,6 +655,20 @@ async function saveModal() {
 }
 
 function closeModal() { modal.value.show = false }
+
+function showPriorityModal(p) {
+  priorityModal.value.project = p
+  priorityModal.value.value = p.priority || 0
+  priorityModal.value.show = true
+}
+
+async function savePriority() {
+  if (priorityModal.value.project) {
+    priorityModal.value.project.priority = priorityModal.value.value
+    await window.electronAPI.saveProjects(JSON.parse(JSON.stringify(projects.value)))
+  }
+  priorityModal.value.show = false
+}
 
 async function toggleLang() {
   lang.value = lang.value === 'zh' ? 'en' : 'zh'
@@ -661,6 +737,7 @@ onMounted(async () => {
   lang.value = s.lang || 'zh'
   ides.value = await window.electronAPI.getIdeSettings()
   await loadProjects()
+  await loadMaximizedState()
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.context-menu')) ctxMenu.value.show = false
     if (!e.target.closest('.drive-wrap')) driveMenuShow.value = false
@@ -710,9 +787,38 @@ onMounted(async () => {
 
 /* ── Main ── */
 .main-wrapper { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.topbar { height: var(--header-h); display: flex; align-items: center; justify-content: space-between; padding: 0 28px; border-bottom: 1px solid var(--border); background: rgba(10,10,11,0.6); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); position: sticky; top: 0; z-index: 50; flex-shrink: 0; }
-.topbar-title { font-size: 15px; font-weight: 600; }
-.topbar-right { display: flex; align-items: center; gap: 8px; }
+.topbar {
+  height: var(--header-h);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 0 0;
+  border-bottom: 1px solid var(--border);
+  background: rgba(10,10,11,0.6);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  flex-shrink: 0;
+}
+.topbar-drag {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  padding: 0 4px 0 20px;
+  height: 100%;
+  -webkit-app-region: drag;
+  user-select: none;
+}
+.topbar-brand { display: flex; align-items: center; gap: 7px; }
+.topbar-brand-text { font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+.topbar-title { font-size: 14px; font-weight: 600; }
+.topbar-right { display: flex; align-items: center; gap: 6px; -webkit-app-region: no-drag; }
+.view-mode-group { display: flex; align-items: center; gap: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 3px; }
+.view-mode-btn { width: 28px; height: 26px; display: flex; align-items: center; justify-content: center; background: none; border: none; border-radius: 5px; cursor: pointer; color: var(--text-secondary); transition: all 0.12s; }
+.view-mode-btn:hover { background: var(--surface-hover); color: var(--text); }
+.view-mode-btn.active { background: rgba(240,165,0,0.15); color: var(--accent); }
 .search-wrap { position: relative; display: flex; align-items: center; }
 .search-icon { position: absolute; left: 10px; color: var(--text-tertiary); font-size: 13px; pointer-events: none; }
 .search-input { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 12px 6px 32px; color: var(--text); font-size: 13px; width: 200px; transition: all 0.2s; }
@@ -755,12 +861,25 @@ onMounted(async () => {
 .tree-pname { color: var(--text); font-weight: 500; }
 .tree-branch { font-size: 11px; color: var(--accent-2); font-family: 'SF Mono', monospace; margin-left: auto; }
 
+/* ── 道路: 列表 ── */
+.list-view { display: flex; flex-direction: column; }
+.list-header { display: grid; grid-template-columns: 2fr 1fr 80px 1fr; gap: 12px; padding: 8px 20px; font-size: 11px; font-weight: 600; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--bg); }
+.list-row { display: grid; grid-template-columns: 2fr 1fr 80px 1fr; gap: 12px; padding: 10px 20px; font-size: 13px; align-items: center; cursor: pointer; transition: background 0.12s; border-bottom: 1px solid rgba(255,255,255,0.03); }
+.list-row:hover { background: var(--surface-hover); }
+.list-row:focus-visible { outline: none; background: var(--surface-active); }
+.list-row.dirty { background: var(--dirty-bg); }
+.list-row.dirty:hover { background: rgba(255,107,53,0.16); }
+.col-name { display: flex; align-items: center; gap: 8px; font-weight: 500; color: var(--text); }
+.row-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--dirty); flex-shrink: 0; box-shadow: 0 0 4px var(--dirty); }
+.row-path { font-size: 11px; color: var(--text-tertiary); font-weight: 400; font-family: 'SF Mono', monospace; margin-left: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-priority { display: inline-flex; gap: 1px; margin-left: 6px; }
+.priority-dot-sm { font-size: 9px; color: var(--accent); }
+.col-branch { }
+.branch-chip { display: inline-flex; align-items: center; background: var(--accent-bg); color: var(--accent-2); padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 500; }
+.col-commit { color: var(--text-tertiary); font-family: 'SF Mono', monospace; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.col-msg { color: var(--text-secondary); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 /* ── 道路: 分组 ── */
-.road-grid { display: flex; flex-direction: column; gap: 28px; }
-.road-group {}
-.road-group-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
-.road-group-path { font-size: 12px; color: var(--text-tertiary); font-family: 'SF Mono', monospace; }
-.road-group-count { font-size: 11px; color: var(--text-tertiary); }
 
 /* ── 卡片 ── */
 .projects-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
@@ -770,6 +889,8 @@ onMounted(async () => {
 .project-card.dirty { background: var(--dirty-bg); border-color: rgba(255,107,53,0.2); }
 .project-card.dirty:hover { border-color: rgba(255,107,53,0.38); }
 .card-header { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 10px; }
+.card-priority { display: flex; gap: 1px; flex-shrink: 0; }
+.priority-dot { font-size: 10px; color: var(--accent); }
 .card-name { font-size: 14px; font-weight: 600; color: var(--text); line-height: 1.4; word-break: break-word; flex: 1; padding-right: 8px; }
 .card-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dirty); flex-shrink: 0; margin-top: 6px; box-shadow: 0 0 6px var(--dirty); }
 .card-path { font-size: 11px; color: var(--text-tertiary); font-family: 'SF Mono', monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 12px; }
@@ -844,6 +965,23 @@ onMounted(async () => {
 .add-ide-row { padding: 8px 10px; border-radius: 8px; cursor: pointer; border: 1px dashed rgba(255,255,255,0.1); transition: all 0.15s; }
 .add-ide-row:hover { background: rgba(255,255,255,0.04); border-color: rgba(255,255,255,0.2); }
 .add-ide-label { font-size: 13px; color: var(--text-secondary); }
+
+/* ── Priority Modal ── */
+.priority-stars { display: flex; gap: 8px; justify-content: center; margin: 16px 0; }
+.priority-star { font-size: 32px; color: var(--text-tertiary); cursor: pointer; transition: all 0.15s; }
+.priority-star:hover { color: var(--accent-2); transform: scale(1.1); }
+.priority-star.active { color: var(--accent); text-shadow: 0 0 12px var(--accent); }
+.priority-value { text-align: center; font-size: 14px; color: var(--text-secondary); margin-bottom: 8px; }
+
+/* ── Window Controls ── */
+.win-controls { display: flex; align-items: center; gap: 2px; margin-left: 6px; padding-left: 8px; border-left: 1px solid var(--border); }
+.win-btn {
+  width: 36px; height: 32px; display: flex; align-items: center; justify-content: center;
+  background: none; border: none; border-radius: 6px; cursor: pointer; color: var(--text-secondary);
+  transition: background 0.12s, color 0.12s;
+}
+.win-btn:hover { background: rgba(255,255,255,0.08); color: var(--text); }
+.win-btn.win-close:hover { background: #e81123; color: #fff; }
 
 /* ── Card IDE Button ── */
 .card-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
